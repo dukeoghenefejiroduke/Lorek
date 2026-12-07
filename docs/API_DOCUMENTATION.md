@@ -766,3 +766,90 @@ difficulty: "beginner"
 
 ```
 
+---
+
+### Audio Upload (Cloudflare R2)
+
+#### Upload Audio Recording
+
+```http
+POST /api/upload/audio
+Content-Type: multipart/form-data
+
+Headers:
+  Authorization: Bearer <token>
+
+Body (FormData):
+  - wordId: string (MongoDB ObjectId)
+  - languageCode: string (e.g. IZON, OGBIA, EPIE)
+  - audio: File (.m4a audio recording)
+
+Response:
+{
+  "success": true,
+  "message": "Audio uploaded successfully and submitted for review",
+  "data": {
+    "audioUrl": "https://media.lorek.app/audio/IZON/...",
+    "wordId": "string",
+    "status": "pending"
+  }
+}
+```
+
+### Admin Audio Moderation
+
+#### Get Pending Audio Contributions
+
+```http
+GET /api/admin/pending-audio
+Headers:
+  Authorization: Bearer <admin_token>
+
+Response:
+{
+  "success": true,
+  "count": number,
+  "data": [
+    {
+      "wordId": "string",
+      "izonWord": "string",
+      "englishTranslation": "string",
+      "contributionId": "string",
+      "audioUrl": "string",
+      "submittedBy": {
+        "username": "string",
+        "email": "string"
+      },
+      "submittedAt": "ISO date"
+    }
+  ]
+}
+```
+
+#### Verify / Approve or Reject Audio Contribution
+
+```http
+POST /api/admin/verify-audio
+Headers:
+  Authorization: Bearer <admin_token>
+Content-Type: application/json
+
+Body:
+{
+  "wordId": "string",
+  "contributionId": "string",
+  "action": "approve" // or "reject"
+}
+
+Response:
+{
+  "success": true,
+  "message": "Audio contribution approved and verified successfully",
+  "data": {
+    "wordId": "string",
+    "audioUrl": "string"
+  }
+}
+```
+
+

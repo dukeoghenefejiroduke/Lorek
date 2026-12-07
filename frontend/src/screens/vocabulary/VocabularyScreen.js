@@ -25,7 +25,7 @@ import haptics from '../../utils/haptics';
 import { BlurView } from 'expo-blur';
 import { vocabularyAPI, pronunciationAPI } from '../../services/api';
 import WordCard from '../../components/WordCard';
-import FamilyTreeModule from '../../components/FamilyTreeModule';
+
 import { ThemeContext, lightTheme } from '../../context/ThemeContext';
 import { LanguageContext } from '../../context/LanguageContext';
 import ScreenHeader from '../../components/ScreenHeader';
@@ -601,14 +601,8 @@ const playAudio = async (wordId) => {
         <Text style={[styles.patternText, { color: theme.text }]}>⚡ 𖦹 🔱 ⚡ 𖦹 🔱</Text>
       </Animated.View>
 
-      {viewMode === 'tree' && category === 'family' ? (
-        <FamilyTreeModule />
-      ) : (
-        <>
-          {renderHeader()}
+      {renderHeader()}
           {viewMode === 'grid' ? renderGridView() : renderListView()}
-        </>
-      )}
 
       {/* Word Detail Modal */}
       <Modal

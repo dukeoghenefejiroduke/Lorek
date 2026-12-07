@@ -13,11 +13,11 @@ import { LanguageContext } from '../../context/LanguageContext';
 import { HealthContext } from '../../context/HealthContext';
 import { useExerciseEngine } from '../../context/ExerciseEngineContext';
 import KeyboardAvoidingWrapper from '../../components/KeyboardAvoidingWrapper';
-import MultipleChoice from '../../components/exercises/MultipleChoice';
-import Translation from '../../components/exercises/Translation';
-import FillBlank from '../../components/exercises/FillBlank';
-import Matching from '../../components/exercises/Matching';
-import Reorder from '../../components/exercises/Reorder';
+import MultipleChoice from '../../components/exercise/MultipleChoice';
+import Translation from '../../components/exercise/Translation';
+import FillBlank from '../../components/exercise/FillBlank';
+import Matching from '../../components/exercise/Matching';
+import Reorder from '../../components/exercise/Reorder';
 
 
 const { width } = Dimensions.get('window');

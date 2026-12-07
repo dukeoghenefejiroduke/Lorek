@@ -1,6 +1,9 @@
 /**
  * Language Factory Configuration
- * Allows adding any Niger Delta language without code changes.
+ * Launch Strategy:
+ * - Izon: Full Unit 1 + Unit 2 with audio (Flagship)
+ * - Ogbia: Full Unit 1 with audio (Second)
+ * - Epie: Text-only, marked as "Coming Soon - Help Record" (Crowdsource hook)
  */
 const INITIAL_LANGUAGES = [
   {
@@ -16,7 +19,7 @@ const INITIAL_LANGUAGES = [
     thankYou: 'Nua',
     mascotLine: 'Nua! Doo!',
     status: 'live',
-    description: 'Central Izon foundational curriculum with verified vocabulary.',
+    description: 'Central Izon flagship curriculum: Full Unit 1 & Unit 2 with verified audio.',
     features: { hasAudio: true, hasPronunciation: true, hasGrammar: true, hasCulture: true }
   },
   {
@@ -31,8 +34,8 @@ const INITIAL_LANGUAGES = [
     greeting: 'Nua',
     thankYou: 'Nua doo',
     mascotLine: 'Nua! Save Ogbia!',
-    status: 'contribute-only',
-    description: 'Ogbia language shell with crowdsourced native verification active.',
+    status: 'live',
+    description: 'Ogbia second flagship: Full Unit 1 with verified native audio.',
     features: { hasAudio: true, hasPronunciation: true, hasGrammar: false, hasCulture: true }
   },
   {
@@ -46,10 +49,10 @@ const INITIAL_LANGUAGES = [
     dialects: ['Epie', 'Atissa'],
     greeting: 'Nua',
     thankYou: 'Meyi',
-    mascotLine: 'Nua! Welcome to Epie!',
+    mascotLine: 'Nua! Help record Epie!',
     status: 'contribute-only',
-    description: 'Epie language shell with native contributor flow.',
-    features: { hasAudio: true, hasPronunciation: true, hasGrammar: false, hasCulture: true }
+    description: 'Coming Soon - Help Record! Epie text-only vocabulary waiting for native speakers.',
+    features: { hasAudio: false, hasPronunciation: false, hasGrammar: false, hasCulture: true }
   },
   {
     code: 'NEMBE',
@@ -64,8 +67,8 @@ const INITIAL_LANGUAGES = [
     thankYou: 'Nua',
     mascotLine: 'Doo! Nembe ni!',
     status: 'contribute-only',
-    description: 'Nembe language shell for community contribution.',
-    features: { hasAudio: true, hasPronunciation: true, hasGrammar: false, hasCulture: true }
+    description: 'Coming Soon - Help Record! Nembe language shell for community contribution.',
+    features: { hasAudio: false, hasPronunciation: false, hasGrammar: false, hasCulture: true }
   },
   {
     code: 'KALABARI',
@@ -80,8 +83,8 @@ const INITIAL_LANGUAGES = [
     thankYou: 'Nua',
     mascotLine: 'Kalabarioma doo!',
     status: 'contribute-only',
-    description: 'Kalabari language shell for community contribution.',
-    features: { hasAudio: true, hasPronunciation: true, hasGrammar: false, hasCulture: true }
+    description: 'Coming Soon - Help Record! Kalabari language shell for community contribution.',
+    features: { hasAudio: false, hasPronunciation: false, hasGrammar: false, hasCulture: true }
   },
   {
     code: 'OKRIKA',
@@ -96,8 +99,8 @@ const INITIAL_LANGUAGES = [
     thankYou: 'Doo',
     mascotLine: 'Kirike doo!',
     status: 'contribute-only',
-    description: 'Okrika language shell for community contribution.',
-    features: { hasAudio: true, hasPronunciation: true, hasGrammar: false, hasCulture: true }
+    description: 'Coming Soon - Help Record! Okrika language shell for community contribution.',
+    features: { hasAudio: false, hasPronunciation: false, hasGrammar: false, hasCulture: true }
   },
   {
     code: 'ENGENNI',
@@ -112,8 +115,8 @@ const INITIAL_LANGUAGES = [
     thankYou: 'Doo',
     mascotLine: 'Egene doo!',
     status: 'contribute-only',
-    description: 'Engenni language shell for community contribution.',
-    features: { hasAudio: true, hasPronunciation: true, hasGrammar: false, hasCulture: true }
+    description: 'Coming Soon - Help Record! Engenni language shell for community contribution.',
+    features: { hasAudio: false, hasPronunciation: false, hasGrammar: false, hasCulture: true }
   },
   {
     code: 'ZARAMA',
@@ -128,8 +131,8 @@ const INITIAL_LANGUAGES = [
     thankYou: 'Doo',
     mascotLine: 'Zarama doo!',
     status: 'contribute-only',
-    description: 'Zarama language shell for community contribution.',
-    features: { hasAudio: true, hasPronunciation: true, hasGrammar: false, hasCulture: true }
+    description: 'Coming Soon - Help Record! Zarama language shell for community contribution.',
+    features: { hasAudio: false, hasPronunciation: false, hasGrammar: false, hasCulture: true }
   }
 ];
 

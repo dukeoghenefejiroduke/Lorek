@@ -79,6 +79,7 @@ import MyContributionsScreen from '../screens/MyContributionsScreen';
 import AchievementScreen from '../screens/AchievementScreen';
 import RemindersScreen from '../screens/RemindersScreen';
 import VocabularyDetailScreen from '../screens/vocabulary/VocabularyDetailScreen';
+import SpeakerUploadScreen from '../screens/speaker/SpeakerUploadScreen';
 
 const { width, height } = Dimensions.get('window');
 const Stack = createNativeStackNavigator();
@@ -1037,6 +1038,7 @@ export default function AppNavigator() {
       <Stack.Screen name="Achievements" component={AchievementScreen} options={{ headerShown: false }}/>
 
       <Stack.Screen name="Premium" component={PremiumScreen} options={{ headerShown: false }}/>
+      <Stack.Screen name="SpeakerUpload" component={SpeakerUploadScreen} options={{ headerShown: false }}/>
 
       </Stack.Group>
 

@@ -8213,3 +8213,76 @@
 {"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-11-24 20:45:11","url":"/api/referral/referral-stats"}
 {"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-11-24 20:45:11","url":"/api/premium/status"}
 {"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-11-24 20:45:11","url":"/api/languages/user/active"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 09:29:45","url":"/api/admin/dashboard"}
+{"error":"You do not have permission to perform this action","level":"warn","message":"Client Error:","method":"GET","statusCode":403,"timestamp":"2026-12-07 09:29:45","url":"/api/admin/dashboard"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:06:55","url":"/api/admin/dashboard"}
+{"error":"You do not have permission to perform this action","level":"warn","message":"Client Error:","method":"GET","statusCode":403,"timestamp":"2026-12-07 10:06:55","url":"/api/admin/dashboard"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:29:09","url":"/api/referral/referral-stats"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:29:10","url":"/api/premium/status"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"POST","statusCode":401,"timestamp":"2026-12-07 10:29:18","url":"/api/vocabulary/mastery/update"}
+{"error":"Invalid practice session","level":"warn","message":"Client Error:","method":"POST","statusCode":404,"timestamp":"2026-12-07 10:29:21","url":"/api/practice/submit"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:29:26","url":"/api/admin/dashboard"}
+{"error":"You do not have permission to perform this action","level":"warn","message":"Client Error:","method":"GET","statusCode":403,"timestamp":"2026-12-07 10:29:27","url":"/api/admin/dashboard"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:29:30","url":"/api/practice/daily"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:29:32","url":"/api/progress/stats"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:29:59","url":"/api/languages/user/active"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:30:09","url":"/api/messages/conversations"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:30:10","url":"/api/lessons"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"POST","statusCode":401,"timestamp":"2026-12-07 10:30:10","url":"/api/messages/conversation"}
+{"error":"Cannot start conversation with yourself","level":"warn","message":"Client Error:","method":"POST","statusCode":400,"timestamp":"2026-12-07 10:30:10","url":"/api/messages/conversation"}
+{"error":"User not found","level":"warn","message":"Client Error:","method":"POST","statusCode":404,"timestamp":"2026-12-07 10:30:10","url":"/api/messages/conversation"}
+{"error":"Lesson not found","level":"warn","message":"Client Error:","method":"GET","statusCode":404,"timestamp":"2026-12-07 10:30:11","url":"/api/lessons/507f1f77bcf86cd799439012"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:30:18","url":"/api/lessons"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:30:26","url":"/api/games/stats"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"POST","statusCode":401,"timestamp":"2026-12-07 10:30:27","url":"/api/games/start"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:30:27","url":"/api/leaderboard"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:30:27","url":"/api/leaderboard/rank"}
+{"error":"Invalid game type","level":"warn","message":"Client Error:","method":"POST","statusCode":400,"timestamp":"2026-12-07 10:30:28","url":"/api/games/start"}
+{"error":"Game session not found","level":"warn","message":"Client Error:","method":"POST","statusCode":404,"timestamp":"2026-12-07 10:30:29","url":"/api/games/submit"}
+{"error":"Cannot read properties of undefined (reading 'toString')","ip":"::ffff:127.0.0.1","level":"error","message":"Server Error:","method":"GET","stack":"TypeError: Cannot read properties of undefined (reading 'toString')\n    at toString (/data/data/com.termux/files/home/Lorek/backend/src/routes/leaderboard.js:75:99)\n    at Array.findIndex (<anonymous>)\n    at findIndex (/data/data/com.termux/files/home/Lorek/backend/src/routes/leaderboard.js:75:47)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)","timestamp":"2026-12-07 10:30:29","url":"/api/leaderboard?category=points&period=weekly"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:30:33","url":"/api/content/hierarchy"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:30:34","url":"/api/community/feed"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"POST","statusCode":401,"timestamp":"2026-12-07 10:30:34","url":"/api/community/posts"}
+{"level":"info","message":"New post created by user 507f1f77bcf86cd799439011","timestamp":"2026-12-07 10:30:35"}
+{"error":"Post not found","level":"warn","message":"Client Error:","method":"POST","statusCode":404,"timestamp":"2026-12-07 10:30:35","url":"/api/community/posts/507f1f77bcf86cd799439999/like"}
+{"0":{"location":"body","msg":"Please pick a username between 3 and 30 characters.","path":"username","type":"field","value":"ab"},"1":{"location":"body","msg":"That email address doesn't look right.","path":"email","type":"field","value":"invalid"},"2":{"location":"body","msg":"Your password needs at least 8 characters.","path":"password","type":"field","value":"123"},"3":{"location":"body","msg":"Your password needs to be stronger. Use a mix of uppercase letters, lowercase letters, and numbers.","path":"password","type":"field","value":"123"},"level":"error","message":"Registration validation errors:","timestamp":"2026-12-07 10:31:14"}
+{"error":"Invalid email or password","level":"warn","message":"Client Error:","method":"POST","statusCode":401,"timestamp":"2026-12-07 10:31:14","url":"/api/auth/login"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:31:14","url":"/api/lessons"}
+{"error":"Google profile with email is required","level":"warn","message":"Client Error:","method":"POST","statusCode":400,"timestamp":"2026-12-07 10:31:14","url":"/api/auth/google"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:31:19","url":"/api/admin/dashboard"}
+{"error":"You do not have permission to perform this action","level":"warn","message":"Client Error:","method":"GET","statusCode":403,"timestamp":"2026-12-07 10:31:19","url":"/api/admin/dashboard"}
+{"error":"You do not have permission to perform this action","level":"warn","message":"Client Error:","method":"POST","statusCode":403,"timestamp":"2026-12-07 10:31:20","url":"/api/lessons"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:31:20","url":"/api/messages/conversations"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:39:57","url":"/api/games/stats"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"POST","statusCode":401,"timestamp":"2026-12-07 10:39:57","url":"/api/games/start"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:39:57","url":"/api/leaderboard"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:39:57","url":"/api/leaderboard/rank"}
+{"error":"Invalid game type","level":"warn","message":"Client Error:","method":"POST","statusCode":400,"timestamp":"2026-12-07 10:39:58","url":"/api/games/start"}
+{"error":"Game session not found","level":"warn","message":"Client Error:","method":"POST","statusCode":404,"timestamp":"2026-12-07 10:39:58","url":"/api/games/submit"}
+{"error":"Cannot read properties of undefined (reading 'toString')","ip":"::ffff:127.0.0.1","level":"error","message":"Server Error:","method":"GET","stack":"TypeError: Cannot read properties of undefined (reading 'toString')\n    at toString (/data/data/com.termux/files/home/Lorek/backend/src/routes/leaderboard.js:75:111)\n    at Array.findIndex (<anonymous>)\n    at findIndex (/data/data/com.termux/files/home/Lorek/backend/src/routes/leaderboard.js:75:59)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)","timestamp":"2026-12-07 10:39:58","url":"/api/leaderboard?category=points&period=weekly"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:41:07","url":"/api/games/stats"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"POST","statusCode":401,"timestamp":"2026-12-07 10:41:07","url":"/api/games/start"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:41:07","url":"/api/leaderboard"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:41:07","url":"/api/leaderboard/rank"}
+{"error":"Invalid game type","level":"warn","message":"Client Error:","method":"POST","statusCode":400,"timestamp":"2026-12-07 10:41:08","url":"/api/games/start"}
+{"error":"Game session not found","level":"warn","message":"Client Error:","method":"POST","statusCode":404,"timestamp":"2026-12-07 10:41:08","url":"/api/games/submit"}
+{"error":"Cannot read properties of undefined (reading 'toString')","ip":"::ffff:127.0.0.1","level":"error","message":"Server Error:","method":"GET","stack":"TypeError: Cannot read properties of undefined (reading 'toString')\n    at toString (/data/data/com.termux/files/home/Lorek/backend/src/routes/leaderboard.js:82:111)\n    at Array.findIndex (<anonymous>)\n    at findIndex (/data/data/com.termux/files/home/Lorek/backend/src/routes/leaderboard.js:82:59)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)","timestamp":"2026-12-07 10:41:08","url":"/api/leaderboard?category=points&period=weekly"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:42:05","url":"/api/games/stats"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"POST","statusCode":401,"timestamp":"2026-12-07 10:42:05","url":"/api/games/start"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:42:05","url":"/api/leaderboard"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:42:05","url":"/api/leaderboard/rank"}
+{"error":"Invalid game type","level":"warn","message":"Client Error:","method":"POST","statusCode":400,"timestamp":"2026-12-07 10:42:05","url":"/api/games/start"}
+{"error":"Game session not found","level":"warn","message":"Client Error:","method":"POST","statusCode":404,"timestamp":"2026-12-07 10:42:05","url":"/api/games/submit"}
+{"error":"Cannot read properties of undefined (reading 'toString')","ip":"::ffff:127.0.0.1","level":"error","message":"Server Error:","method":"GET","stack":"TypeError: Cannot read properties of undefined (reading 'toString')\n    at toString (/data/data/com.termux/files/home/Lorek/backend/src/routes/leaderboard.js:82:124)\n    at Array.findIndex (<anonymous>)\n    at findIndex (/data/data/com.termux/files/home/Lorek/backend/src/routes/leaderboard.js:82:59)\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)","timestamp":"2026-12-07 10:42:05","url":"/api/leaderboard?category=points&period=weekly"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:42:48","url":"/api/games/stats"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"POST","statusCode":401,"timestamp":"2026-12-07 10:42:48","url":"/api/games/start"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:42:48","url":"/api/leaderboard"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:42:48","url":"/api/leaderboard/rank"}
+{"error":"Invalid game type","level":"warn","message":"Client Error:","method":"POST","statusCode":400,"timestamp":"2026-12-07 10:42:48","url":"/api/games/start"}
+{"error":"Game session not found","level":"warn","message":"Client Error:","method":"POST","statusCode":404,"timestamp":"2026-12-07 10:42:48","url":"/api/games/submit"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:43:33","url":"/api/games/stats"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"POST","statusCode":401,"timestamp":"2026-12-07 10:43:33","url":"/api/games/start"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:43:33","url":"/api/leaderboard"}
+{"error":"No token provided","level":"warn","message":"Client Error:","method":"GET","statusCode":401,"timestamp":"2026-12-07 10:43:33","url":"/api/leaderboard/rank"}
+{"error":"Invalid game type","level":"warn","message":"Client Error:","method":"POST","statusCode":400,"timestamp":"2026-12-07 10:43:33","url":"/api/games/start"}
+{"error":"Game session not found","level":"warn","message":"Client Error:","method":"POST","statusCode":404,"timestamp":"2026-12-07 10:43:34","url":"/api/games/submit"}

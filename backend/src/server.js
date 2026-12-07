@@ -48,6 +48,7 @@ const practiceRoutes = require('./routes/practice');
 const languageRoutes = require('./routes/language');
 const premiumRoutes = require('./routes/premium');
 const ragRoutes = require('./routes/rag');
+const uploadRouter = require('./routes/upload');
 
 const app = express();
 
@@ -331,6 +332,7 @@ app.use('/api/messages', messagesRoutes);
 
 app.use('/api/practice', practiceRoutes); 
 app.use('/api/languages', languageRoutes);
+app.use('/api/upload', uploadRouter);
 
 app.use('/api/premium', premiumRoutes);
 app.use('/api/rag', auth, ragRoutes);

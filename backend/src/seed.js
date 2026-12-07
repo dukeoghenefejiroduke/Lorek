@@ -16,7 +16,7 @@ async function seed() {
 
     // Clear existing collection records safely for our languages & users
     await User.deleteMany({ email: { $in: ['admin@lorek.com', 'test1@test.com', 'test2@test.com', 'test3@test.com'] } });
-    await Language.deleteMany({ code: { $in: ['IZON', 'OGBIA'] } });
+    await Language.deleteMany({ code: { $in: ['IZON', 'OGBIA', 'EPIE', 'NEMBE', 'KALABARI', 'OKRIKA', 'ENGENNI', 'ZARAMA'] } });
     await Lesson.deleteMany({});
     await Unit.deleteMany({});
     await Section.deleteMany({});
@@ -76,13 +76,16 @@ async function seed() {
       );
       langDocs[langConfig.code] = createdLang;
     }
-    const izonLang = langDocs['IZON'];
 
-    console.log('Creating Courses, Sections, Units & Lessons for IZON...');
+    // ==========================================
+    // 1. IZON: Flagship (Unit 1 + Unit 2 with Audio)
+    // ==========================================
+    const izonLang = langDocs['IZON'];
+    console.log('Creating IZON Flagship Course (Unit 1 & Unit 2 with Audio)...');
     const izonCourse = await Course.create({
-      title: 'Izon Foundation Course',
+      title: 'Izon Flagship Course',
       languageId: izonLang._id,
-      description: 'Master foundational Izon with Timi the River Boy!',
+      description: 'Master foundational Izon with verified audio across Unit 1 and Unit 2!',
       isPublished: true
     });
 
@@ -92,13 +95,9 @@ async function seed() {
       order: 1
     });
 
-    const unitTitles = [
+    const izonUnits = [
       { izon: 'Greetings & Respect', english: 'Unit 1: Greetings & Respect' },
-      { izon: 'Family & Kinship', english: 'Unit 2: Family' },
-      { izon: 'Food & Market', english: 'Unit 3: Food & Market' },
-      { izon: 'River & Travel', english: 'Unit 4: River & Travel' },
-      { izon: 'Numbers & Body', english: 'Unit 5: Numbers & Body' },
-      { izon: 'Proverbs & Culture', english: 'Unit 6: Proverbs & Culture' }
+      { izon: 'Family & Kinship', english: 'Unit 2: Family & Kinship' }
     ];
 
     const izonWords = [
@@ -106,60 +105,46 @@ async function seed() {
       { izon: 'Nua', english: 'Thank you', phonetic: 'noo-ah', category: 'greetings' },
       { izon: 'Tubara', english: 'How are you?', phonetic: 'tu-ba-ra', category: 'greetings' },
       { izon: 'Emi', english: "I'm fine", phonetic: 'eh-mi', category: 'greetings' },
-      { izon: 'Seridou', english: 'Good morning', phonetic: 'seh-ree-doo', category: 'greetings' },
-      { izon: 'Di Mu', english: 'Goodbye', phonetic: 'dee moo', category: 'greetings' },
-      { izon: 'Bo', english: 'Come', phonetic: 'boh', category: 'verbs' },
-      { izon: 'Mu', english: 'Go', phonetic: 'moo', category: 'verbs' },
       { izon: 'Dada', english: 'Father', phonetic: 'da-da', category: 'family' },
-      { izon: 'Ina', english: 'Mother', phonetic: 'ee-na', category: 'family' },
-      { izon: 'Indi', english: 'Fish', phonetic: 'in-dee', category: 'food' },
-      { izon: 'Buru', english: 'Yam', phonetic: 'bu-ru', category: 'food' },
-      { izon: 'Folou', english: 'Soup', phonetic: 'fo-loo', category: 'food' },
-      { izon: 'Fuu', english: 'Salt', phonetic: 'fuu', category: 'food' },
-      { izon: 'Aru', english: 'Car / Motor', phonetic: 'ah-ru', category: 'actions' },
-      { izon: 'Tibii', english: 'Head', phonetic: 'tee-bee', category: 'body_parts' },
-      { izon: 'Toru', english: 'Eye', phonetic: 'to-ru', category: 'body_parts' }
+      { izon: 'Ina', english: 'Mother', phonetic: 'ee-na', category: 'family' }
     ];
 
-    const vocabDocs = [];
-    for (const w of izonWords) {
-      const v = await Vocabulary.create({
-        language_id: izonLang._id,
-        izonWord: w.izon,
-        englishTranslation: w.english,
-        phonetic: w.phonetic,
-        category: w.category,
-        difficulty: 'beginner',
-        status: 'approved',
-        createdBy: adminUser._id
-      });
-      vocabDocs.push(v);
-    }
-
     let globalOrder = 1;
-    for (let i = 0; i < unitTitles.length; i++) {
+    for (let i = 0; i < izonUnits.length; i++) {
       const unit = await Unit.create({
-        title: unitTitles[i].english,
+        title: izonUnits[i].english,
         sectionId: izonSection._id
       });
 
       for (let l = 1; l <= 2; l++) {
-        const wordObj = vocabDocs[(i * 2 + l - 1) % vocabDocs.length];
-        const lessonVocab = [{
-          wordId: wordObj._id,
-          phonetic: wordObj.phonetic,
-          context: 'Basic daily usage',
-          example: { izon: wordObj.izonWord, english: wordObj.englishTranslation },
-          priority: 1,
-          masteryLevel: 'introduce'
-        }];
+        const wordData = izonWords[(i * 2 + l - 1) % izonWords.length];
+        const wordObj = await Vocabulary.create({
+          language_id: izonLang._id,
+          izonWord: wordData.izon,
+          englishTranslation: wordData.english,
+          phonetic: wordData.phonetic,
+          category: wordData.category,
+          difficulty: 'beginner',
+          status: 'approved',
+          verificationStatus: 'verified',
+          completeness: { pronunciation: true, examples: true, grammar: true },
+          pronunciation: {
+            audio: {
+              url: 'https://media.lorek.app/audio/IZON/sample-verified.m4a',
+              duration: 2.5,
+              verified: true,
+              recordedAt: new Date()
+            }
+          },
+          createdBy: adminUser._id
+        });
 
         await Lesson.create({
           title: {
-            izon: `${unitTitles[i].izon} - Lesson ${l}`,
-            english: `${unitTitles[i].english} Lesson ${l}`
+            izon: `${izonUnits[i].izon} - Lesson ${l}`,
+            english: `${izonUnits[i].english} Lesson ${l}`
           },
-          description: { english: `Learn core vocabulary and phrases for ${unitTitles[i].english}.` },
+          description: { english: `Learn core vocabulary and audio pronunciation for ${izonUnits[i].english}.` },
           language_id: izonLang._id,
           unitId: unit._id,
           level: 'beginner',
@@ -181,53 +166,156 @@ async function seed() {
               ],
               correctAnswer: wordObj.englishTranslation,
               explanation: `"${wordObj.izonWord}" means ${wordObj.englishTranslation} in Izon.`
-            },
-            {
-              type: 'translation',
-              difficulty: 'easy',
-              question: { english: `Translate "Thank you" into Izon` },
-              correctAnswer: 'Nua',
-              explanation: '"Nua" is Thank you in Izon.'
             }
           ],
-          vocabulary: lessonVocab
+          vocabulary: [{
+            wordId: wordObj._id,
+            phonetic: wordObj.phonetic,
+            context: 'Flagship verified audio usage',
+            example: { izon: wordObj.izonWord, english: wordObj.englishTranslation },
+            priority: 1,
+            masteryLevel: 'introduce'
+          }]
         });
       }
     }
 
-    console.log('Seeding Ogbia shell & Native Contributor placeholders...');
+    // ==========================================
+    // 2. OGBIA: Second Flagship (Unit 1 with Audio)
+    // ==========================================
     const ogbiaLang = langDocs['OGBIA'];
+    console.log('Creating Ogbia Second Flagship Course (Unit 1 with Audio)...');
+    const ogbiaCourse = await Course.create({
+      title: 'Ogbia Foundation Course',
+      languageId: ogbiaLang._id,
+      description: 'Master Ogbia foundational Unit 1 with verified native audio!',
+      isPublished: true
+    });
+
+    const ogbiaSection = await Section.create({
+      title: 'Foundations of Ogbia',
+      courseId: ogbiaCourse._id,
+      order: 1
+    });
+
     const ogbiaUnit = await Unit.create({
-      title: 'Ogbia Community Contributions (Oloibiri / Kolo / Anyama)',
-      sectionId: izonSection._id
+      title: 'Unit 1: Ogbia Greetings & Basics',
+      sectionId: ogbiaSection._id
+    });
+
+    const ogbiaWord = await Vocabulary.create({
+      language_id: ogbiaLang._id,
+      izonWord: 'Nua doo',
+      englishTranslation: 'Welcome / Greetings',
+      phonetic: 'noo-ah doo',
+      category: 'greetings',
+      difficulty: 'beginner',
+      status: 'approved',
+      verificationStatus: 'verified',
+      completeness: { pronunciation: true, examples: true },
+      pronunciation: {
+        audio: {
+          url: 'https://media.lorek.app/audio/OGBIA/ogbia-sample.m4a',
+          duration: 2.0,
+          verified: true,
+          recordedAt: new Date()
+        }
+      },
+      createdBy: adminUser._id
     });
 
     await Lesson.create({
-      title: {
-        izon: 'Ogbia Community Shell - Help Us Build',
-        english: 'Ogbia Native Contributor Demo'
-      },
-      description: { english: 'Ogbia has almost no public dictionary. Record your voice or contribute native words!' },
+      title: { izon: 'Ogbia Unit 1 - Lesson 1', english: 'Ogbia Unit 1 Lesson 1' },
+      description: { english: 'Core Ogbia greetings with verified audio.' },
       language_id: ogbiaLang._id,
       unitId: ogbiaUnit._id,
+      level: 'beginner',
+      lessonType: 'vocabulary',
+      category: 'greetings',
+      order: globalOrder++,
+      status: 'published',
+      createdBy: adminUser._id,
+      exercises: [{
+        type: 'multiple-choice',
+        difficulty: 'easy',
+        question: { english: 'What does "Nua doo" mean in Ogbia?' },
+        options: [
+          { id: '1', text: 'Welcome / Greetings' },
+          { id: '2', text: 'Goodbye' },
+          { id: '3', text: 'Water' },
+          { id: '4', text: 'Food' }
+        ],
+        correctAnswer: 'Welcome / Greetings',
+        explanation: '"Nua doo" is the warm Ogbia greeting.'
+      }],
+      vocabulary: [{
+        wordId: ogbiaWord._id,
+        phonetic: ogbiaWord.phonetic,
+        context: 'Ogbia greetings',
+        example: { izon: 'Nua doo', english: 'Welcome / Greetings' },
+        priority: 1,
+        masteryLevel: 'introduce'
+      }]
+    });
+
+    // ==========================================
+    // 3. EPIE: Text-Only (Coming Soon - Help Record)
+    // ==========================================
+    const epieLang = langDocs['EPIE'];
+    console.log('Creating Epie Text-Only Shell (Coming Soon - Help Record)...');
+    const epieCourse = await Course.create({
+      title: 'Epie Community Shell (Coming Soon)',
+      languageId: epieLang._id,
+      description: 'Coming Soon - Help Record! Text-only Epie vocabulary awaiting native speaker voice contributions.',
+      isPublished: true
+    });
+
+    const epieSection = await Section.create({
+      title: 'Epie Community Contributor Hook',
+      courseId: epieCourse._id,
+      order: 1
+    });
+
+    const epieUnit = await Unit.create({
+      title: 'Unit 1: Coming Soon - Help Record Epie',
+      sectionId: epieSection._id
+    });
+
+    await Vocabulary.create({
+      language_id: epieLang._id,
+      izonWord: 'Meyi',
+      englishTranslation: 'Thank you (Epie)',
+      phonetic: 'meh-yee',
+      category: 'greetings',
+      difficulty: 'beginner',
+      status: 'approved',
+      verificationStatus: 'pending',
+      completeness: { pronunciation: false },
+      internalNotes: 'Coming Soon - Help Record! Waiting for native speaker recording.',
+      createdBy: adminUser._id
+    });
+
+    await Lesson.create({
+      title: { izon: 'Epie Coming Soon - Be the First Speaker', english: 'Epie Coming Soon - Help Record' },
+      description: { english: 'Coming Soon - Help Record! Use the Speaker Audio Studio to record the first Epie voice notes.' },
+      language_id: epieLang._id,
+      unitId: epieUnit._id,
       level: 'beginner',
       lessonType: 'culture',
       category: 'conversation',
       order: globalOrder++,
       status: 'published',
       createdBy: adminUser._id,
-      exercises: [
-        {
-          type: 'pronunciation',
-          difficulty: 'easy',
-          question: { english: 'Help us add Ogbia words - Record your voice for Ogbia greeting' },
-          correctAnswer: 'Community Contribution',
-          explanation: 'All Ogbia words are verified by native speakers from Oloibiri.'
-        }
-      ]
+      exercises: [{
+        type: 'pronunciation',
+        difficulty: 'easy',
+        question: { english: 'Coming Soon - Help Record Epie phrases!' },
+        correctAnswer: 'Community Contribution',
+        explanation: 'Be the first native speaker to record Epie in our Audio Studio.'
+      }]
     });
 
-    console.log('✅ Database seeded successfully with verified Izon and Ogbia data!');
+    console.log('✅ Database successfully seeded with Izon flagship, Ogbia second flagship, and Epie crowdsource hook!');
     process.exit(0);
   } catch (err) {
     console.error('❌ Seeding error:', err);

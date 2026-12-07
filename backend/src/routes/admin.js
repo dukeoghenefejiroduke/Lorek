@@ -10,6 +10,7 @@ const Progress = require('../models/Progress');
 const { auth } = require('../middleware/auth');
 const { authorize } = require('../middleware/authorize');
 const { intensiveLimiter } = require('../middleware/rateLimit');
+const r2Service = require('../services/r2Service');
 
 // All admin routes require authentication and admin role
 router.use(intensiveLimiter);
@@ -614,6 +615,124 @@ router.get('/export/:type', async (req, res) => {
     }
   } catch (err) {
     console.error('Export error:', err);
+    next(err);
+  }
+});
+
+// ============================================================================
+// AUDIO VERIFICATION & SPEAKER MODERATION
+// ============================================================================
+
+/**
+ * GET /api/admin/pending-audio
+ * List all vocabulary words with pending audio contributions
+ */
+router.get('/pending-audio', async (req, res, next) => {
+  try {
+    const words = await Vocabulary.find({
+      'contributions.type': 'audio',
+      'contributions.status': 'pending'
+    })
+    .populate('contributions.user', 'username email profile.firstName profile.lastName profile.avatar')
+    .lean();
+
+    // Filter contributions to only pending audio ones
+    const pendingList = [];
+    for (const word of words) {
+      const pendingContributions = (word.contributions || []).filter(
+        c => c.type === 'audio' && c.status === 'pending'
+      );
+      for (const contribution of pendingContributions) {
+        pendingList.push({
+          wordId: word._id,
+          izonWord: word.izonWord,
+          englishTranslation: word.englishTranslation,
+          category: word.category,
+          contributionId: contribution._id,
+          audioUrl: contribution.newValue,
+          submittedBy: contribution.user,
+          submittedAt: contribution.createdAt
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      count: pendingList.length,
+      data: pendingList
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/admin/verify-audio
+ * Approve or reject pending audio contribution
+ * Body: { wordId, contributionId, action: 'approve' | 'reject' }
+ */
+router.post('/verify-audio', async (req, res, next) => {
+  try {
+    const { wordId, contributionId, action } = req.body;
+
+    if (!wordId || !contributionId || !['approve', 'reject'].includes(action)) {
+      return res.status(400).json({
+        success: false,
+        error: 'wordId, contributionId, and action ("approve" or "reject") are required'
+      });
+    }
+
+    const word = await Vocabulary.findById(wordId);
+    if (!word) {
+      return res.status(404).json({ success: false, error: 'Vocabulary word not found' });
+    }
+
+    const contribution = word.contributions?.id(contributionId);
+    if (!contribution) {
+      return res.status(404).json({ success: false, error: 'Contribution not found' });
+    }
+
+    if (action === 'approve') {
+      const audioUrl = contribution.newValue;
+      if (!word.pronunciation) word.pronunciation = {};
+      if (!word.pronunciation.audio) word.pronunciation.audio = {};
+
+      word.pronunciation.audio.url = audioUrl;
+      word.pronunciation.audio.verified = true;
+      word.pronunciation.audio.recordedAt = contribution.createdAt;
+
+      if (!word.completeness) word.completeness = {};
+      word.completeness.pronunciation = true;
+
+      contribution.status = 'approved';
+      contribution.reviewedBy = req.user._id;
+      contribution.reviewedAt = new Date();
+
+      await word.save();
+
+      res.json({
+        success: true,
+        message: 'Audio contribution approved and verified successfully',
+        data: { wordId: word._id, audioUrl }
+      });
+    } else {
+      // Reject: delete file from R2
+      const audioUrl = contribution.newValue;
+      await r2Service.deleteAudio(audioUrl);
+
+      contribution.status = 'rejected';
+      contribution.reviewedBy = req.user._id;
+      contribution.reviewedAt = new Date();
+
+      await word.save();
+
+      res.json({
+        success: true,
+        message: 'Audio contribution rejected and file removed from storage',
+        data: { wordId: word._id }
+      });
+    }
+  } catch (err) {
     next(err);
   }
 });

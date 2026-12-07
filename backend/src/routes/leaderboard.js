@@ -10,7 +10,14 @@ const { auth } = require('../middleware/auth');
  */
 router.get('/', auth, async (req, res, next) => {
   try {
-    const { tab = 'learners', period = 'weekly' } = req.query;
+    const { tab = 'learners', period = 'weekly', category = 'points' } = req.query;
+
+    if (category && category !== 'points' && category !== 'streak' && category !== 'lessons' && category !== 'words') {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid category'
+      });
+    }
 
     if (tab === 'contributors') {
       // Aggregate top contributors based on vocabulary words added or approved contributions
@@ -61,6 +68,7 @@ router.get('/', auth, async (req, res, next) => {
 
     const formattedLearners = learners.map((u, index) => ({
       rank: index + 1,
+      username: u.username,
       user: {
         id: u._id,
         username: u.username,
@@ -72,7 +80,8 @@ router.get('/', auth, async (req, res, next) => {
       level: u.progress?.level || 1
     }));
 
-    const currentUserRank = formattedLearners.findIndex(l => l.user.id.toString() === req.user.id.toString()) + 1;
+    const currentUserId = req.user?.id || req.userId;
+    const currentUserRank = currentUserId ? (formattedLearners.findIndex(l => l.user.id && l.user.id.toString() === currentUserId.toString()) + 1) : 0;
 
     res.json({
       success: true,
