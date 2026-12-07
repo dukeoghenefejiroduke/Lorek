@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
-const auth = require('../middleware/auth');
+const { auth } = require('../middleware/auth');
 const Vocabulary = require('../models/Vocabulary');
 const r2Service = require('../services/r2Service');
 const { AppError, ValidationError } = require('../middleware/errorHandler');
