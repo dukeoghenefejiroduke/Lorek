@@ -57,6 +57,7 @@ async function createAppServer() {
     level: 1,
     dailyGoal: 20,
     activeLanguage: 'IZON',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
     progress: {
       lessonStats: { totalCompleted: 2 },
       streak: { current: 3, longest: 5 },
@@ -66,6 +67,11 @@ async function createAppServer() {
   const usersByEmail = new Map<string, typeof demoUser & { password?: string }>([
     [demoUser.email, { ...demoUser, password: 'password123' }]
   ]);
+  const demoBadges = [
+    { _id: 'b1', name: 'First Greeting', title: 'First Greeting', description: 'Learned your first greeting', icon: '🌿', tier: 'gold', unlocked: true, progress: 100 },
+    { _id: 'b2', name: 'River Explorer', title: 'River Explorer', description: 'Started a regional language track', icon: '🛶', tier: 'silver', unlocked: true, progress: 100 },
+    { _id: 'b3', name: 'Proverb Keeper', title: 'Proverb Keeper', description: 'Complete your first lesson', icon: '📜', tier: 'bronze', unlocked: true, progress: 100 }
+  ];
   const completedLessonsSet = new Set<string>();
   const favoriteVocabSet = new Set<string>();
   const translationHistory: Array<Record<string, unknown>> = [];
@@ -83,16 +89,23 @@ async function createAppServer() {
     res.json({ status: 'ok', app: 'Lorek', languages: LANGUAGES_META.length });
   });
 
-  app.get('/api/version', (_req, res) => {
+  app.get(['/api/version', '/version'], (_req, res) => {
     res.json({
       success: true,
       latestVersion: '1.0.0',
+      version: '1.0.0',
       minSupportedVersion: '1.0.0',
-      updateUrl: '/app'
+      updateUrl: '/app',
+      data: {
+        latestVersion: '1.0.0',
+        version: '1.0.0',
+        minSupportedVersion: '1.0.0',
+        updateUrl: '/app'
+      }
     });
   });
 
-  app.get('/api/languages', (_req, res) => {
+  app.get(['/api/languages', '/api/user/languages'], (_req, res) => {
     res.json({ success: true, data: LANGUAGES_META, languages: LANGUAGES_META });
   });
 
@@ -106,6 +119,15 @@ async function createAppServer() {
     demoUser.activeLanguage = code;
     const found = LANGUAGES_META.find((l) => l.code === code) || { code, name: code };
     res.json({ success: true, data: { activeLanguage: found } });
+  });
+
+  app.post('/api/languages/user/add', (req, res) => {
+    const code = String(req.body?.languageCode || '').toUpperCase();
+    res.json({ success: true, message: `Added ${code}` });
+  });
+
+  app.delete('/api/languages/user/remove/:code', (req, res) => {
+    res.json({ success: true, message: `Removed ${req.params.code}` });
   });
 
   app.put('/api/user/language', (req, res) => {
@@ -180,7 +202,7 @@ async function createAppServer() {
     res.json({ success: true });
   });
 
-  app.get(['/api/auth/profile', '/api/user/me', '/api/user/profile'], (_req, res) => {
+  app.get(['/api/auth/profile', '/api/user/me', '/api/user/profile', '/api/user/profile/:userId'], (_req, res) => {
     res.json({ success: true, data: { user: demoUser, ...demoUser } });
   });
 
@@ -189,7 +211,7 @@ async function createAppServer() {
     res.json({ success: true, data: { user: demoUser, ...demoUser } });
   });
 
-  app.get('/api/user/stats', (_req, res) => {
+  app.get(['/api/user/stats', '/api/user/stats/:userId'], (_req, res) => {
     res.json({
       success: true,
       data: {
@@ -199,6 +221,34 @@ async function createAppServer() {
         wordsLearned: 24 + completedLessonsSet.size * 5
       }
     });
+  });
+
+  app.get('/api/user/badges/:userId', (_req, res) => {
+    res.json({ success: true, data: demoBadges });
+  });
+
+  app.get('/api/user/activity/:userId', (_req, res) => {
+    res.json({ success: true, data: [] });
+  });
+
+  app.post('/api/user/change-password', (_req, res) => {
+    res.json({ success: true, message: 'Password updated successfully' });
+  });
+
+  app.delete('/api/user/account', (_req, res) => {
+    res.json({ success: true, message: 'Account deactivated' });
+  });
+
+  app.get('/api/user/avatar', (_req, res) => {
+    res.json({ success: true, avatarUrl: demoUser.avatar });
+  });
+
+  app.post('/api/user/avatar', (_req, res) => {
+    res.json({ success: true, message: 'Avatar updated', avatarUrl: demoUser.avatar });
+  });
+
+  app.delete('/api/user/avatar', (_req, res) => {
+    res.json({ success: true, message: 'Avatar reset to default' });
   });
 
   // Curriculum & Lessons (supports both /practice-now and Expo /app schemas)
@@ -342,6 +392,11 @@ async function createAppServer() {
 
   // Progress, Gamification & Leaderboard
   app.get(['/api/progress', '/api/progress/stats', '/api/progress/stats/detailed'], (_req, res) => {
+    const badgesList = [
+      { _id: 'b1', name: 'First Greeting', title: 'First Greeting', description: 'Learned your first greeting', icon: '🌿', tier: 'gold', unlocked: true, progress: 100 },
+      { _id: 'b2', name: 'River Explorer', title: 'River Explorer', description: 'Started a regional language track', icon: '🛶', tier: 'silver', unlocked: true, progress: 100 },
+      { _id: 'b3', name: 'Proverb Keeper', title: 'Proverb Keeper', description: 'Complete your first lesson', icon: '📜', tier: 'bronze', unlocked: completedLessonsSet.size > 0, progress: completedLessonsSet.size > 0 ? 100 : 25 }
+    ];
     res.json({
       success: true,
       data: {
@@ -350,7 +405,14 @@ async function createAppServer() {
           totalPoints: demoUser.xp,
           dailyProgress: Math.min(demoUser.dailyGoal, 10 + completedLessonsSet.size * 5),
           dailyGoal: demoUser.dailyGoal,
-          completedLessons: Array.from(completedLessonsSet)
+          completedLessons: Array.from(completedLessonsSet),
+          lessonProgress: [
+            { lessonTitle: 'Greetings & Respect', score: 92, attempts: 1, timeSpent: 300 },
+            { lessonTitle: 'Everyday Family Words', score: 88, attempts: 1, timeSpent: 240 }
+          ],
+          achievements: {
+            allBadges: badgesList
+          }
         },
         statistics: {
           averageScore: 92,
@@ -365,9 +427,9 @@ async function createAppServer() {
     res.json({
       success: true,
       data: [
-        { _id: 'b1', name: 'First Greeting', title: 'First Greeting', icon: '🌿', unlocked: true },
-        { _id: 'b2', name: 'River Explorer', title: 'River Explorer', icon: '🛶', unlocked: true },
-        { _id: 'b3', name: 'Proverb Keeper', title: 'Proverb Keeper', icon: '📜', unlocked: completedLessonsSet.size > 0 }
+        { _id: 'b1', name: 'First Greeting', title: 'First Greeting', description: 'Learned your first greeting', icon: '🌿', unlocked: true },
+        { _id: 'b2', name: 'River Explorer', title: 'River Explorer', description: 'Started a regional language track', icon: '🛶', unlocked: true },
+        { _id: 'b3', name: 'Proverb Keeper', title: 'Proverb Keeper', description: 'Complete your first lesson', icon: '📜', unlocked: completedLessonsSet.size > 0 }
       ]
     });
   });
@@ -389,13 +451,17 @@ async function createAppServer() {
   });
 
   app.get(['/api/leaderboard', '/api/progress/leaderboard', '/api/community/leaderboard'], (_req, res) => {
+    const rows = [
+      { _id: 'u1', username: demoUser.username, points: demoUser.xp, xp: demoUser.xp, streak: demoUser.streak, words: 24 + completedLessonsSet.size * 5, lessons: completedLessonsSet.size + 2, accuracy: 92, rank: 1 },
+      { _id: 'u2', username: 'Ada', points: 105, xp: 105, streak: 2, words: 18, lessons: 2, accuracy: 89, rank: 2 },
+      { _id: 'u3', username: 'Tari', points: 85, xp: 85, streak: 2, words: 14, lessons: 1, accuracy: 86, rank: 3 }
+    ];
     res.json({
       success: true,
-      data: [
-        { _id: 'u1', username: 'Pere', xp: demoUser.xp, streak: demoUser.streak, rank: 1 },
-        { _id: 'u2', username: 'Ada', xp: 105, streak: 2, rank: 2 },
-        { _id: 'u3', username: 'Tari', xp: 85, streak: 2, rank: 3 }
-      ]
+      data: {
+        leaderboard: rows,
+        userRank: rows[0]
+      }
     });
   });
 
@@ -419,12 +485,85 @@ async function createAppServer() {
     res.json({ success: true, data: [] });
   });
 
+  app.post(['/api/community/friends/request/:id', '/api/community/friends/accept/:id'], (_req, res) => {
+    res.json({ success: true, message: 'Friend request updated' });
+  });
+
+  app.post('/api/community/posts', (req, res) => {
+    res.json({
+      success: true,
+      data: {
+        _id: `post-${Date.now()}`,
+        ...(req.body || {}),
+        user: { username: demoUser.username },
+        likesCount: 0,
+        createdAt: new Date().toISOString()
+      }
+    });
+  });
+
+  app.post(['/api/community/posts/:id/like', '/api/community/posts/:id/comments', '/api/community/discussions/:id/reply', '/api/community/discussions/:id/pin', '/api/community/discussions/:id/report'], (_req, res) => {
+    res.json({ success: true, message: 'Success' });
+  });
+
+  app.delete(['/api/community/posts/:id'], (_req, res) => {
+    res.json({ success: true, message: 'Post removed' });
+  });
+
+  app.get('/api/community/posts/:id/comments', (_req, res) => {
+    res.json({ success: true, data: [] });
+  });
+
+  app.get(['/api/community/contributions/me', '/api/community/contributions/pending'], (_req, res) => {
+    res.json({ success: true, data: [] });
+  });
+
+  app.post(['/api/community/contributions/:id/review'], (_req, res) => {
+    res.json({ success: true, message: 'Contribution reviewed' });
+  });
+
+  app.get('/api/community/discussions/:id', (req, res) => {
+    res.json({
+      success: true,
+      data: {
+        _id: req.params.id,
+        title: 'Community Discussion',
+        content: 'Preserving Niger Delta heritage through shared knowledge.',
+        replies: []
+      }
+    });
+  });
+
   app.get(['/api/messages/conversations', '/api/messages/unread/count'], (_req, res) => {
     res.json({ success: true, data: [], unreadCount: 0 });
   });
 
+  app.get(['/api/messages/conversation/:id', '/api/messages/conversations/:id/messages'], (_req, res) => {
+    res.json({ success: true, data: [] });
+  });
+
+  app.post(['/api/messages/conversation', '/api/messages'], (req, res) => {
+    res.json({
+      success: true,
+      data: {
+        _id: `msg-${Date.now()}`,
+        ...(req.body || {}),
+        sender: { username: demoUser.username },
+        createdAt: new Date().toISOString()
+      }
+    });
+  });
+
+  app.delete(['/api/messages/conversations/:id', '/api/messages/:id'], (_req, res) => {
+    res.json({ success: true, message: 'Message removed' });
+  });
+
   app.get(['/api/search/recent', '/api/search/trending'], (_req, res) => {
     res.json({ success: true, data: [] });
+  });
+
+  app.delete(['/api/search/history', '/api/search/history/:query'], (_req, res) => {
+    res.json({ success: true, message: 'Search history updated' });
   });
 
   app.get('/api/search', (req, res) => {
@@ -434,8 +573,174 @@ async function createAppServer() {
     res.json({ success: true, data: items });
   });
 
-  app.get('/api/notifications', (_req, res) => {
-    res.json({ success: true, data: [] });
+  // Notifications state & full CRUD endpoints
+  interface NotificationItem {
+    _id: string;
+    type: 'proverb' | 'streak' | 'badge' | 'lesson' | 'achievement' | 'system';
+    title: string;
+    body: string;
+    read: boolean;
+    priority: 'low' | 'normal' | 'high';
+    createdAt: string;
+    metadata?: Record<string, any>;
+    data?: Record<string, any>;
+  }
+
+  let notificationSettings = {
+    channels: {
+      push: true,
+      email: true,
+      sms: false,
+      inApp: true,
+      sound: true,
+      vibration: true
+    },
+    types: {
+      lessonReminders: true,
+      streakAlerts: true,
+      achievements: true,
+      friendActivity: true,
+      newContent: true,
+      tipsAndTricks: true,
+      newsletter: false,
+      marketing: false,
+      security: true,
+      system: true
+    },
+    quietHours: {
+      enabled: false,
+      start: '22:00',
+      end: '08:00'
+    },
+    emailFrequency: 'daily'
+  };
+
+  let notificationsList: NotificationItem[] = [
+    {
+      _id: 'notif-1',
+      type: 'proverb',
+      title: 'Daily Niger Delta Proverb',
+      body: 'Urhobo: "O share vwo ophu, o vwo omose hepha." (A patient person is never truly poor.)',
+      read: false,
+      priority: 'normal',
+      createdAt: new Date(Date.now() - 35 * 60 * 1000).toISOString(),
+      metadata: { category: 'Wisdom', language: 'URHOBO' },
+      data: { proverb: 'O share vwo ophu, o vwo omose hepha.' }
+    },
+    {
+      _id: 'notif-2',
+      type: 'streak',
+      title: '3-Day Practice Streak Active! 🔥',
+      body: 'Keep the momentum going! Complete a 2-minute vocabulary session today to protect your streak.',
+      read: false,
+      priority: 'high',
+      createdAt: new Date(Date.now() - 120 * 60 * 1000).toISOString(),
+      metadata: { category: 'Streak', count: 3 }
+    },
+    {
+      _id: 'notif-3',
+      type: 'badge',
+      title: 'Badge Unlocked: Delta Explorer',
+      body: 'Congratulations! You unlocked the "Delta Explorer" badge for studying across regional dialects.',
+      read: true,
+      priority: 'low',
+      createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+      metadata: { category: 'Milestones', badgeId: 'delta_explorer' }
+    },
+    {
+      _id: 'notif-4',
+      type: 'lesson',
+      title: 'New Itsekiri Lesson Ready',
+      body: 'Market trading phrases and numerical counting are now available in your learning track.',
+      read: true,
+      priority: 'normal',
+      createdAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
+      metadata: { category: 'Lessons', language: 'ITSEKIRI' }
+    }
+  ];
+
+  app.get('/api/notifications/settings', (_req, res) => {
+    res.json({
+      success: true,
+      data: notificationSettings
+    });
+  });
+
+  app.put('/api/notifications/settings', (req, res) => {
+    const body = req.body || {};
+    notificationSettings = {
+      ...notificationSettings,
+      ...body,
+      channels: { ...notificationSettings.channels, ...(body.channels || {}) },
+      types: { ...notificationSettings.types, ...(body.types || {}) },
+      quietHours: { ...notificationSettings.quietHours, ...(body.quietHours || {}) }
+    };
+    res.json({
+      success: true,
+      message: 'Notification settings updated successfully',
+      data: notificationSettings
+    });
+  });
+
+  app.get('/api/notifications', (req, res) => {
+    const limit = parseInt(String(req.query.limit || '50'), 10);
+    const slice = notificationsList.slice(0, isNaN(limit) ? 50 : limit);
+    const unreadCount = notificationsList.filter((n) => !n.read).length;
+    res.json({
+      success: true,
+      data: slice,
+      unreadCount,
+      total: notificationsList.length
+    });
+  });
+
+  app.patch('/api/notifications/read-all', (_req, res) => {
+    notificationsList = notificationsList.map((n) => ({ ...n, read: true }));
+    res.json({
+      success: true,
+      message: 'All notifications marked as read',
+      unreadCount: 0
+    });
+  });
+
+  app.patch('/api/notifications/:id/read', (req, res) => {
+    const id = req.params.id;
+    notificationsList = notificationsList.map((n) => (n._id === id ? { ...n, read: true } : n));
+    const unreadCount = notificationsList.filter((n) => !n.read).length;
+    res.json({
+      success: true,
+      message: 'Notification marked as read',
+      data: { read: true },
+      unreadCount
+    });
+  });
+
+  app.delete('/api/notifications/register-token', (_req, res) => {
+    res.json({ success: true, message: 'Token unregistered' });
+  });
+
+  app.post('/api/notifications/register-token', (_req, res) => {
+    res.json({ success: true, message: 'Token registered' });
+  });
+
+  app.delete('/api/notifications/:id', (req, res) => {
+    const id = req.params.id;
+    notificationsList = notificationsList.filter((n) => n._id !== id);
+    const unreadCount = notificationsList.filter((n) => !n.read).length;
+    res.json({
+      success: true,
+      message: 'Notification deleted',
+      unreadCount
+    });
+  });
+
+  app.delete('/api/notifications', (_req, res) => {
+    notificationsList = [];
+    res.json({
+      success: true,
+      message: 'All notifications cleared',
+      unreadCount: 0
+    });
   });
 
   app.get('/api/games/words', (req, res) => {
@@ -469,23 +774,59 @@ async function createAppServer() {
     res.json({ success: true, data: { score, totalXp: demoUser.xp } });
   });
 
+  app.get('/api/games/history', (_req, res) => {
+    res.json({ success: true, data: [] });
+  });
+
   app.get('/api/practice/daily', (req, res) => {
     const lang = getRequestedLang(req);
     const items = getVocabulary(lang, 'all', '').slice(0, 10);
+    const words = items.map((item) => ({
+      _id: item.id,
+      id: item.id,
+      word: item.word,
+      izonWord: item.word,
+      english: item.english,
+      englishTranslation: item.english,
+      pronunciation: item.howItSounds
+    }));
     res.json({
       success: true,
-      data: items.map((item) => ({
-        _id: item.id,
-        word: item.word,
-        izonWord: item.word,
-        english: item.english,
-        pronunciation: item.howItSounds
-      }))
+      data: {
+        sessionId: `srs-${Date.now()}`,
+        words,
+        stats: {
+          dueToday: words.length,
+          completedToday: completedLessonsSet.size,
+          newAvailable: items.length,
+          totalMastered: completedLessonsSet.size * 4
+        },
+        progress: {
+          completed: completedLessonsSet.size,
+          total: words.length
+        }
+      }
     });
   });
 
   app.get('/api/practice/forecast', (_req, res) => {
-    res.json({ success: true, data: { dueToday: 5, dueTomorrow: 3, mastered: 12 } });
+    const days = Array.from({ length: 7 }, (_, i) => {
+      const date = new Date(Date.now() + i * 86400000).toISOString().split('T')[0];
+      const count = i === 0 ? 8 : Math.max(2, 7 - i);
+      return { date, count, dueCount: count, estimatedTime: count * 2 };
+    });
+    res.json({ success: true, data: days });
+  });
+
+  app.get('/api/practice/stats', (_req, res) => {
+    res.json({
+      success: true,
+      data: {
+        summary: { totalSessions: 4, totalWordsReviewed: 24, averageQuality: 3.6, averageSessionTime: 6 },
+        streak: { current: demoUser.streak, longest: 5 },
+        mastery: { total: 24, newWords: 12 }
+      }
+    });
   });
 
   app.post('/api/practice/submit', (_req, res) => {
@@ -496,40 +837,103 @@ async function createAppServer() {
   app.get('/api/progress/categories', (_req, res) => {
     res.json({
       success: true,
-      data: [
-        { category: 'greetings', completed: 4, total: 6 },
-        { category: 'family', completed: 3, total: 5 },
-        { category: 'food', completed: 2, total: 5 }
-      ]
+      data: {
+        byCategory: {
+          greetings: { name: 'Greetings', completed: 4, total: 6, averageScore: 92, completionPercentage: 67, totalTime: 480 },
+          family: { name: 'Family', completed: 3, total: 5, averageScore: 88, completionPercentage: 60, totalTime: 360 },
+          food: { name: 'Food & Market', completed: 2, total: 5, averageScore: 85, completionPercentage: 40, totalTime: 240 }
+        }
+      }
     });
   });
 
   app.get('/api/progress/graph', (_req, res) => {
+    const daily = Array.from({ length: 7 }, (_, idx) => {
+      const date = new Date(Date.now() - (6 - idx) * 86400000).toISOString().split('T')[0];
+      return { date, points: [15, 25, 20, 30, 15, 25, 20][idx] };
+    });
     res.json({
       success: true,
       data: {
-        labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-        values: [15, 25, 20, 30, 15, 25, 20]
+        daily,
+        summary: { totalPoints: demoUser.xp, totalLessons: completedLessonsSet.size + 2, totalTime: 42, averageAccuracy: 92 }
       }
     });
+  });
+
+  app.post('/api/progress', (req, res) => {
+    if (req.body?.dailyGoal) {
+      demoUser.dailyGoal = Number(req.body.dailyGoal);
+    }
+    res.json({
+      success: true,
+      data: {
+        dailyGoal: demoUser.dailyGoal || 15,
+        xp: demoUser.xp,
+        streak: demoUser.streak
+      }
+    });
+  });
+
+  app.get('/api/progress/monthly', (_req, res) => {
+    res.json({ success: true, data: [] });
   });
 
   app.get(['/api/leaderboard/rank', '/api/leaderboard/friends'], (_req, res) => {
     res.json({
       success: true,
-      data: [{ _id: 'u1', username: demoUser.username, xp: demoUser.xp, streak: demoUser.streak, rank: 1 }]
+      data: [{ _id: 'u1', username: demoUser.username, points: demoUser.xp, xp: demoUser.xp, streak: demoUser.streak, rank: 1 }]
     });
   });
 
-  app.get(['/api/referral/referral-stats', '/api/referral/referral-code'], (_req, res) => {
-    res.json({ success: true, data: { code: 'LOREK-DELTA', referralsCount: 0, rewardsEarned: 0 } });
+  app.get('/api/referral/referral-code', (_req, res) => {
+    res.json({ success: true, data: { code: 'LOREK-DELTA', link: '/app?ref=LOREK-DELTA' } });
+  });
+
+  app.get('/api/referral/referral-stats', (_req, res) => {
+    res.json({
+      success: true,
+      data: { code: 'LOREK-DELTA', totalReferrals: 0, completedReferrals: 0, pendingReferrals: 0, totalEarnedXP: 0 }
+    });
+  });
+
+  app.post(['/api/referral/referral-code/generate', '/api/referral/generate'], (_req, res) => {
+    res.json({ success: true, data: { code: 'LOREK-DELTA-NEW', link: '/app?ref=LOREK-DELTA-NEW' } });
+  });
+
+  app.post(['/api/referral/referral-rewards/claim', '/api/referral/claim', '/api/referral/process'], (_req, res) => {
+    res.json({ success: true, message: 'Reward claimed!' });
+  });
+
+  app.get(['/api/referral/referrals', '/api/referral/referral-rewards'], (_req, res) => {
+    res.json({ success: true, data: [] });
   });
 
   app.get('/api/premium/status', (_req, res) => {
-    res.json({ success: true, data: { isPremium: true, plan: 'community-open' } });
+    res.json({ success: true, data: { isPremium: true, plan: 'community-open', expiresAt: null } });
   });
 
-  app.get('/api/offline-phrasebook', (req, res) => {
+  app.get('/api/premium/pricing', (_req, res) => {
+    res.json({ success: true, data: { plans: [{ id: 'free', name: 'Open Heritage Community', price: 0 }] } });
+  });
+
+  app.get('/api/premium/feature/:featureName', (req, res) => {
+    res.json({ success: true, data: { allowed: true, feature: req.params.featureName } });
+  });
+
+  app.get('/api/premium/check-limit/:actionType', (_req, res) => {
+    res.json({ success: true, data: { allowed: true, remaining: 9999 } });
+  });
+
+  app.post(['/api/premium/track-usage', '/api/premium/subscribe', '/api/premium/cancel'], (_req, res) => {
+    res.json({ success: true, message: 'OK' });
+  });
+
+  app.post(['/api/public/feedback', '/api/feedback'], (_req, res) => {
+    res.json({ success: true, message: 'Thank you for your feedback!' });
+  });
+
+  app.get(['/api/offline-phrasebook', '/offline-phrasebook'], (req, res) => {
     const lang = typeof req.query.lang === 'string' ? req.query.lang.toUpperCase() : 'IZON';
     const langLabel = lang.startsWith('OGB') ? 'Ogbia' : 'Izon';
     const vocabItems = getVocabulary(lang, 'all', '').slice(0, 120);
@@ -625,7 +1029,7 @@ async function createAppServer() {
     res.json({ success: true, data: translationHistory.slice(0, 20) });
   });
 
-  app.get(['/api/culture', '/api/culture/', '/api/culture/proverbs', '/api/culture/proverbs/daily', '/api/culture/proverbs/featured', '/api/public/proverbs/today'], (req, res) => {
+  app.get(['/api/culture', '/api/culture/', '/api/culture/proverbs'], (req, res) => {
     const lang = typeof req.query.lang === 'string' ? req.query.lang : 'ALL';
     const culture = getCultureData(lang);
     res.json({
@@ -635,14 +1039,54 @@ async function createAppServer() {
     });
   });
 
+  app.get(['/api/culture/proverbs/daily', '/api/culture/proverbs/featured', '/api/public/proverbs/today'], (req, res) => {
+    const lang = typeof req.query.lang === 'string' ? req.query.lang : 'ALL';
+    const culture = getCultureData(lang);
+    const first = culture.proverbs[0] || {
+      id: 'p1',
+      native: 'Aua',
+      howItSounds: 'ah-oo-ah',
+      meaning: 'Thank you / Respectful greeting'
+    };
+    res.json({
+      success: true,
+      data: {
+        ...first,
+        _id: first.id,
+        izon: first.native,
+        english: first.meaning,
+        pronunciation: first.howItSounds
+      }
+    });
+  });
+
   app.get('/api/culture/categories', (_req, res) => {
     res.json({
       success: true,
       data: [
-        { _id: 'cat-1', name: 'Greetings & Respect', slug: 'greetings' },
-        { _id: 'cat-2', name: 'Wisdom & Proverbs', slug: 'wisdom' },
-        { _id: 'cat-3', name: 'Family & Heritage', slug: 'family' }
+        { id: 'proverbs', name: 'Proverbs', icon: '📜', color: '#4CAF50', order: 1 },
+        { id: 'traditions', name: 'Traditions', icon: '🪔', color: '#FF9800', order: 2 },
+        { id: 'greetings', name: 'Greetings & Respect', icon: '🤝', color: '#2196F3', order: 3 }
       ]
+    });
+  });
+
+  app.get('/api/culture/category/:categoryId', (req, res) => {
+    const lang = typeof req.query.lang === 'string' ? req.query.lang : 'ALL';
+    const culture = getCultureData(lang);
+    const proverbs = culture.proverbs.map((p) => ({
+      ...p,
+      _id: p.id,
+      izon: p.native,
+      english: p.meaning,
+      pronunciation: p.howItSounds
+    }));
+    res.json({
+      success: true,
+      data: {
+        proverbs,
+        content: culture.contributions
+      }
     });
   });
 
@@ -671,6 +1115,46 @@ async function createAppServer() {
     });
 
     res.status(201).json({ contribution: saved });
+  });
+
+  app.get('/api/culture/proverbs/stats', (_req, res) => {
+    res.json({ success: true, data: { totalProverbs: 48, learnedProverbs: 12, favoriteProverbs: 5 } });
+  });
+
+  app.get('/api/culture/content/:id', (req, res) => {
+    res.json({ success: true, data: { id: req.params.id, title: 'Cultural Heritage', body: 'Oral tradition and cultural roots of the Niger Delta.' } });
+  });
+
+  app.post(['/api/culture/proverbs/:id/feedback', '/api/culture/proverbs/:id/comments', '/api/culture/proverbs/:id/like', '/api/culture/proverbs/:id/share'], (_req, res) => {
+    res.json({ success: true, message: 'Updated' });
+  });
+
+  app.post(['/api/culture/admin/content', '/api/culture/admin/proverbs', '/api/culture/admin/proverbs/:id/verify'], (_req, res) => {
+    res.json({ success: true, message: 'Created' });
+  });
+
+  app.put(['/api/culture/admin/content/:id', '/api/culture/admin/proverbs/:id'], (_req, res) => {
+    res.json({ success: true, message: 'Updated' });
+  });
+
+  app.delete('/api/culture/admin/proverbs/:id', (_req, res) => {
+    res.json({ success: true, message: 'Deleted' });
+  });
+
+  app.get('/api/admin/dashboard', (_req, res) => {
+    res.json({
+      success: true,
+      data: {
+        totalUsers: 142,
+        activeToday: 38,
+        totalLessons: 64,
+        languagesCount: LANGUAGES_META.length
+      }
+    });
+  });
+
+  app.get(['/api/admin/users', '/api/admin/content/stats', '/api/admin/content/pending', '/api/admin/contributions/pending', '/api/admin/knowledge', '/api/admin/analytics', '/api/admin/users/contributors/top'], (_req, res) => {
+    res.json({ success: true, data: [] });
   });
 
   // 1. Original Lorek Landing Page at /

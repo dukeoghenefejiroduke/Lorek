@@ -236,10 +236,21 @@ app.get('/health', (req, res) => {
 });
 
 // App version endpoint
-app.get('/api/version', (req, res) => {
+app.get(['/api/version', '/version'], (req, res) => {
+  const version = process.env.npm_package_version || '1.0.0';
+  const updateUrl = 'https://play.google.com/store/apps/details?id=com.izonlearner.app';
   res.json({
-    latestVersion: process.env.npm_package_version || '1.0.0',
-    updateUrl: 'https://play.google.com/store/apps/details?id=com.izonlearner.app'
+    success: true,
+    latestVersion: version,
+    version: version,
+    minSupportedVersion: '1.0.0',
+    updateUrl: updateUrl,
+    data: {
+      latestVersion: version,
+      version: version,
+      minSupportedVersion: '1.0.0',
+      updateUrl: updateUrl
+    }
   });
 });
 

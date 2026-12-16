@@ -160,11 +160,14 @@ export default function NotificationsScreen({ navigation }) {
     try {
       setLoading(true);
       const response = await notificationAPI.getAll({ limit: 50 });
-      setNotifications(response.data.data || []);
-      setUnreadCount(response.data.unreadCount || 0);
+      const items = Array.isArray(response?.data?.data) ? response.data.data : [];
+      setNotifications(items);
+      const unread = typeof response?.data?.unreadCount === 'number'
+        ? response.data.unreadCount
+        : items.filter(n => !n.read).length;
+      setUnreadCount(unread);
     } catch (error) {
-      console.error('Failed to load notifications:', error);
-      Alert.alert('Error', 'Failed to load notifications');
+      console.warn('Failed to load notifications from server, keeping local view:', error);
     } finally {
       setLoading(false);
     }
@@ -173,9 +176,18 @@ export default function NotificationsScreen({ navigation }) {
   const loadSettings = async () => {
     try {
       const response = await notificationAPI.getSettings();
-      setSettings(response.data.data);
+      if (response?.data?.data) {
+        const remote = response.data.data;
+        setSettings(prev => ({
+          ...prev,
+          ...remote,
+          channels: { ...(prev.channels || {}), ...(remote.channels || {}) },
+          types: { ...(prev.types || {}), ...(remote.types || {}) },
+          quietHours: { ...(prev.quietHours || {}), ...(remote.quietHours || {}) },
+        }));
+      }
     } catch (error) {
-      console.error('Failed to load settings:', error);
+      console.warn('Using local notification settings defaults:', error);
     }
   };
 
@@ -196,44 +208,43 @@ export default function NotificationsScreen({ navigation }) {
 
   const markAsRead = async (id) => {
     try {
-      await notificationAPI.markAsRead(id);
       setNotifications(prev =>
         prev.map(notif =>
           notif._id === id ? { ...notif, read: true } : notif
         )
       );
       setUnreadCount(prev => Math.max(0, prev - 1));
+      await notificationAPI.markAsRead(id);
       haptics.impactLight();
     } catch (error) {
-      console.error('Failed to mark as read:', error);
+      console.warn('Failed to sync mark as read to server:', error);
     }
   };
 
   const markAllAsRead = async () => {
     try {
-      await notificationAPI.markAllAsRead();
       setNotifications(prev =>
         prev.map(notif => ({ ...notif, read: true }))
       );
       setUnreadCount(0);
+      await notificationAPI.markAllAsRead();
       haptics.notificationSuccess();
     } catch (error) {
-      console.error('Failed to mark all as read:', error);
+      console.warn('Failed to sync mark all read to server:', error);
     }
   };
 
   const deleteNotification = async (id) => {
     try {
-      await notificationAPI.delete(id);
       const deletedNotif = notifications.find(n => n._id === id);
       setNotifications(prev => prev.filter(notif => notif._id !== id));
       if (deletedNotif && !deletedNotif.read) {
         setUnreadCount(prev => Math.max(0, prev - 1));
       }
+      await notificationAPI.delete(id);
       haptics.notificationSuccess();
     } catch (error) {
-      console.error('Failed to delete notification:', error);
-      Alert.alert('Error', 'Failed to delete notification');
+      console.warn('Failed to sync delete notification to server:', error);
     }
   };
 
@@ -248,13 +259,12 @@ export default function NotificationsScreen({ navigation }) {
           style: 'destructive',
           onPress: async () => {
             try {
-              await notificationAPI.deleteAll();
               setNotifications([]);
               setUnreadCount(0);
+              await notificationAPI.deleteAll();
               haptics.notificationWarning();
             } catch (error) {
-              console.error('Failed to clear all:', error);
-              Alert.alert('Error', 'Failed to clear notifications');
+              console.warn('Failed to sync clear all to server:', error);
             }
           }
         }
@@ -273,21 +283,26 @@ export default function NotificationsScreen({ navigation }) {
   const updateSettings = async (key, value) => {
     setSavingSettings(true);
     try {
-      const updatedSettings = { ...settings };
+      const updatedSettings = {
+        ...settings,
+        channels: { ...(settings?.channels || {}) },
+        types: { ...(settings?.types || {}) },
+        quietHours: { ...(settings?.quietHours || {}) },
+      };
       
       if (key.includes('.')) {
         const [parent, child] = key.split('.');
+        if (!updatedSettings[parent]) updatedSettings[parent] = {};
         updatedSettings[parent][child] = value;
       } else {
         updatedSettings[key] = value;
       }
       
-      await notificationAPI.updateSettings(updatedSettings);
       setSettings(updatedSettings);
+      await notificationAPI.updateSettings(updatedSettings);
       haptics.impactLight();
     } catch (error) {
-      console.error('Failed to update settings:', error);
-      Alert.alert('Error', 'Failed to update settings');
+      console.warn('Failed to update remote settings:', error);
     } finally {
       setSavingSettings(false);
     }

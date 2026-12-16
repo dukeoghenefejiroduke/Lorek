@@ -142,18 +142,21 @@ export default function PracticeScreen() {
   
    const loadSrsStats = async () => {
     try {
-      setLoading(true); // Added loading state
+      setLoading(true);
       const res = await practiceAPI.getDaily();
       if (res.data?.success) {
+        const payload = res.data?.data;
+        const statsObj = Array.isArray(payload) ? {} : (payload?.stats || {});
+        const wordsList = Array.isArray(payload) ? payload : (payload?.words || []);
         setSrsStats({
-          dueToday: res.data.data.stats.dueToday,
-          completedToday: res.data.data.stats.completedToday
+          dueToday: statsObj.dueToday ?? wordsList.length ?? 0,
+          completedToday: statsObj.completedToday ?? 0
         });
       }
     } catch (e) {
       console.error('Error loading SRS stats:', e);
     } finally {
-      setLoading(false); // Added loading state
+      setLoading(false);
     }
   };
 
@@ -162,10 +165,12 @@ export default function PracticeScreen() {
       setLoadingForecast(true);
       const res = await practiceAPI.getForecast();
       if (res.data?.success) {
-        setForecast(res.data.data);
+        const forecastData = res.data?.data;
+        setForecast(Array.isArray(forecastData) ? forecastData : []);
       }
     } catch (e) {
       console.error('Error loading forecast:', e);
+      setForecast([]);
     } finally {
       setLoadingForecast(false);
     }
@@ -315,7 +320,7 @@ const loadPronunciationWords = async () => {
       setPronunciationWords(wordsWithAudio.slice(0, 10));
     } catch (error) {
       console.error('Failed to load pronunciation words:', error);
-      Alert.alert('Error', error.response?.data?.data.message || 'Failed to load pronunciation words.');
+      Alert.alert('Error', error.response?.data?.data?.message || error.response?.data?.message || 'Failed to load pronunciation words.');
     } finally {
       setLoading(false);
     }
@@ -368,7 +373,7 @@ const loadPronunciationWords = async () => {
       setMode('listening-quiz'); // Set mode ONLY on success
     } catch (error) {
       console.error('Failed to load listening quiz:', error);
-      Alert.alert('Error', error.response?.data?.data.message || 'Failed to load listening quiz.');
+      Alert.alert('Error', error.response?.data?.data?.message || error.response?.data?.message || 'Failed to load listening quiz.');
     } finally {
       setLoading(false);
     }
@@ -1323,25 +1328,28 @@ const loadPronunciationWords = async () => {
                   <ActivityIndicator size="small" color={theme.primary} style={{ marginVertical: 20 }} />
                 ) : (
                   <View style={styles.forecastContainer}>
-                    {forecast.slice(0, 7).map((day, index) => (
-                      <View key={index} style={styles.forecastItem}>
-                        <View style={[styles.forecastBarContainer, { backgroundColor: theme.background }]}>
-                          <View 
-                            style={[
-                              styles.forecastBar, 
-                              { 
-                                height: `${Math.min((day.count / 20) * 100, 100)}%`, 
-                                backgroundColor: theme.primary 
-                              }
-                            ]} 
-                          />
+                    {(Array.isArray(forecast) ? forecast : []).slice(0, 7).map((day, index) => {
+                      const dayCount = day?.count ?? day?.dueCount ?? 0;
+                      return (
+                        <View key={index} style={styles.forecastItem}>
+                          <View style={[styles.forecastBarContainer, { backgroundColor: theme.background }]}>
+                            <View 
+                              style={[
+                                styles.forecastBar, 
+                                { 
+                                  height: `${Math.min((dayCount / 20) * 100, 100)}%`, 
+                                  backgroundColor: theme.primary 
+                                }
+                              ]} 
+                            />
+                          </View>
+                          <Text style={[styles.forecastLabel, { color: theme.subText }]}>
+                            {index === 0 ? 'Today' : new Date(day.date).toLocaleDateString(undefined, { weekday: 'short' })}
+                          </Text>
+                          <Text style={[styles.forecastCount, { color: theme.text }]}>{dayCount}</Text>
                         </View>
-                        <Text style={[styles.forecastLabel, { color: theme.subText }]}>
-                          {index === 0 ? 'Today' : new Date(day.date).toLocaleDateString(undefined, { weekday: 'short' })}
-                        </Text>
-                        <Text style={[styles.forecastCount, { color: theme.text }]}>{day.count}</Text>
-                      </View>
-                    ))}
+                      );
+                    })}
                   </View>
                 )}
               </View>
