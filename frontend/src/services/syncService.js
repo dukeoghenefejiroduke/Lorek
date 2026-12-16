@@ -46,10 +46,17 @@ export const syncService = {
 
       for (const item of queue) {
         try {
-          // Last-write-wins strategy: execute pending API call
-          await axios.post(item.endpoint, item.payload);
+          if (!item || !item.endpoint) continue;
+          const targetUrl =
+            item.endpoint.startsWith('http')
+              ? item.endpoint
+              : typeof window !== 'undefined' && window.location?.origin
+                ? `${window.location.origin}/api${item.endpoint.startsWith('/') ? '' : '/'}${item.endpoint}`
+                : item.endpoint;
+          if (!targetUrl.startsWith('http')) continue;
+          await axios.post(targetUrl, item.payload);
         } catch (err) {
-          console.error(`Failed to sync action ${item.actionType}:`, err);
+          console.warn(`Deferred sync action ${item?.actionType}:`, err?.message || err);
           remainingQueue.push(item); // Keep in queue for retry
         }
       }

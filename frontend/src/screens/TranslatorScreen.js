@@ -75,12 +75,12 @@ const TranslationInput = ({ value = '', onChange, label, loading, onSubmit, them
       ) : null}
     </View>
     <TextInput
-      style={styles.input}
+      style={[styles.input, { backgroundColor: theme.surface, color: theme.text, borderColor: theme.border }]}
       multiline
       numberOfLines={4}
       placeholder={`Type ${label.toLowerCase()} here...`}
-      placeholderTextColor="#999"
-      value={value || ''} // Ensure value is never null/undefined
+      placeholderTextColor={theme.subText}
+      value={value || ''}
       onChangeText={onChange}
       editable={!loading}
       maxLength={MAX_TEXT_LENGTH}
@@ -192,7 +192,7 @@ const ExamplesSection = ({ examples, theme }) => {
   );
 };
 
-const TranslationResult = ({ translated, loading, error, info, onCopy, onShare, onSave, isFavorite, theme }) => {
+const TranslationResult = ({ translated, loading, error, info, onCopy, onShare, onSave, isFavorite, showAlternatives, onToggleAlternatives, onSelectAlternative, theme }) => {
   if (loading) {
     return (
       <View style={[styles.resultCard, { backgroundColor: theme.card }]}>
@@ -214,23 +214,23 @@ const TranslationResult = ({ translated, loading, error, info, onCopy, onShare, 
           {info.confidence && <ConfidenceBadge confidence={info.confidence} />}
         </View>
         <View style={styles.resultActions}>
-          <TouchableOpacity onPress={onCopy}>
-            <MaterialIcons name="content-copy" size={20} color="#666" />
+          <TouchableOpacity onPress={onCopy} accessibilityLabel="Copy translation">
+            <MaterialIcons name="content-copy" size={20} color={theme.subText} />
           </TouchableOpacity>
-          <TouchableOpacity onPress={onShare}>
-            <MaterialIcons name="share" size={20} color="#666" />
+          <TouchableOpacity onPress={onShare} accessibilityLabel="Share translation">
+            <MaterialIcons name="share" size={20} color={theme.subText} />
           </TouchableOpacity>
-          <TouchableOpacity onPress={onSave}>
+          <TouchableOpacity onPress={onSave} accessibilityLabel="Save translation">
             <MaterialIcons
               name={isFavorite ? "bookmark" : "bookmark-border"}
               size={20}
-              color={isFavorite ? "#4CAF50" : "#666"}
+              color={isFavorite ? "#4CAF50" : theme.subText}
             />
           </TouchableOpacity>
         </View>
       </View>
 
-      <Text style={styles.resultText}>{translated}</Text>
+      <Text style={[styles.resultText, { color: theme.text }]}>{translated}</Text>
 
       {info.pronunciation && <PronunciationSection pronunciation={info.pronunciation} theme={theme} />}
       
@@ -246,12 +246,27 @@ const TranslationResult = ({ translated, loading, error, info, onCopy, onShare, 
       )}
 
       {info.alternatives?.length > 0 && (
-        <TouchableOpacity style={styles.alternativesButton}>
-          <MaterialIcons name="swap-vert" size={18} color="#666" />
-          <Text style={[styles.alternativesButtonText, { color: theme.subText }]}>
-            See {info.alternatives.length} alternative translations
-          </Text>
-        </TouchableOpacity>
+        <View>
+          <TouchableOpacity style={[styles.alternativesButton, { backgroundColor: theme.surface }]} onPress={onToggleAlternatives}>
+            <MaterialIcons name="swap-vert" size={18} color={theme.subText} />
+            <Text style={[styles.alternativesButtonText, { color: theme.subText }]}>
+              {showAlternatives ? 'Hide' : 'See'} {info.alternatives.length} other ways to say this
+            </Text>
+          </TouchableOpacity>
+          {showAlternatives && (
+            <View style={{ marginBottom: 12, gap: 6 }}>
+              {info.alternatives.map((alt, idx) => (
+                <TouchableOpacity
+                  key={idx}
+                  onPress={() => onSelectAlternative?.(alt)}
+                  style={{ padding: 10, borderRadius: 8, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }}
+                >
+                  <Text style={{ color: theme.text, fontSize: 15 }}>{alt}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+        </View>
       )}
 
       {error && (
@@ -320,6 +335,7 @@ export default function TranslatorScreen({ navigation }) {
     examples: [],
   });
   const [isFavorite, setIsFavorite] = useState(false);
+  const [showAlternatives, setShowAlternatives] = useState(false);
   const [translationHistory, setTranslationHistory] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -328,6 +344,12 @@ export default function TranslatorScreen({ navigation }) {
   // Animation
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(50)).current;
+
+  useEffect(() => {
+    if (activeLanguage?.code && sourceLang === 'EN') {
+      setTargetLang(activeLanguage.code);
+    }
+  }, [activeLanguage?.code]);
 
   useEffect(() => {
     loadHistory();
@@ -364,8 +386,12 @@ export default function TranslatorScreen({ navigation }) {
     setRefreshing(false);
   };
 
-  const handleTranslate = async () => {
-    if (!inputText.trim()) {
+  const handleTranslate = async (overrideParams = null) => {
+    const textToTranslate = (overrideParams?.text ?? inputText).trim();
+    const activeFrom = (overrideParams?.from ?? sourceLang).toLowerCase();
+    const activeTo = (overrideParams?.to ?? targetLang).toLowerCase();
+
+    if (!textToTranslate) {
       haptics.notificationError();
       Alert.alert('Input required', 'Please enter text to translate.');
       return;
@@ -374,6 +400,8 @@ export default function TranslatorScreen({ navigation }) {
     setLoading(true);
     setError(null);
     setTranslatedText('');
+    setIsFavorite(false);
+    setShowAlternatives(false);
     setTranslationInfo({
       type: '',
       note: '',
@@ -387,14 +415,11 @@ export default function TranslatorScreen({ navigation }) {
     haptics.impactMedium();
 
     try {
-      const from = sourceLang.toLowerCase();
-      const to = targetLang.toLowerCase();
-
       const response = await translatorAPI.translate({
-        text: inputText.trim(),
-        lang: targetLang,
-        from,
-        to,
+        text: textToTranslate,
+        lang: activeTo.toUpperCase(),
+        from: activeFrom,
+        to: activeTo,
         includePronunciation: includePronunciation ? 'true' : 'false',
         includeExamples: 'true',
       });
@@ -502,6 +527,7 @@ export default function TranslatorScreen({ navigation }) {
         confidence: translationInfo.confidence,
         pronunciation: translationInfo.pronunciation,
       });
+      setIsFavorite(true);
       Alert.alert('Saved', 'Translation saved to history');
       haptics.notificationSuccess();
       loadHistory();
@@ -512,15 +538,14 @@ export default function TranslatorScreen({ navigation }) {
   };
 
   const loadFromHistory = (item) => {
-    setInputText(item.sourceText || item.original);
-    if (item.sourceLanguage) {
-      setSourceLang(item.sourceLanguage.toUpperCase());
-    }
-    if (item.targetLanguage) {
-      setTargetLang(item.targetLanguage.toUpperCase());
-    }
+    const nextText = item.sourceText || item.original || '';
+    const nextFrom = item.sourceLanguage ? item.sourceLanguage.toUpperCase() : sourceLang;
+    const nextTo = item.targetLanguage ? item.targetLanguage.toUpperCase() : targetLang;
+    setInputText(nextText);
+    setSourceLang(nextFrom);
+    setTargetLang(nextTo);
     setShowHistory(false);
-    setTimeout(() => handleTranslate(), 100);
+    handleTranslate({ text: nextText, from: nextFrom, to: nextTo });
   };
 
   const clearInput = () => {
@@ -583,7 +608,7 @@ export default function TranslatorScreen({ navigation }) {
             <LanguageSwitcher
               sourceLang={sourceLang}
               targetLang={targetLang}
-              onSwap={() => { const temp = sourceLang; setSourceLang(targetLang); setTargetLang(temp); }}
+              onSwap={swapDirection}
               supportedLanguages={supportedLanguages}
               theme={theme}
             />
@@ -593,11 +618,11 @@ export default function TranslatorScreen({ navigation }) {
               onChange={setInputText}
               label={getSourceLabel()}
               loading={loading}
-              onSubmit={handleTranslate}
+              onSubmit={() => handleTranslate()}
               theme={theme}
             />
 
-            <TranslateButton onPress={handleTranslate} loading={loading} />
+            <TranslateButton onPress={() => handleTranslate()} loading={loading} />
 
             <TranslationResult
               translated={translatedText}
@@ -608,6 +633,9 @@ export default function TranslatorScreen({ navigation }) {
               onShare={shareTranslation}
               onSave={saveTranslation}
               isFavorite={isFavorite}
+              showAlternatives={showAlternatives}
+              onToggleAlternatives={() => setShowAlternatives(prev => !prev)}
+              onSelectAlternative={(alt) => setTranslatedText(alt)}
               theme={theme}
             />
           </Animated.View>

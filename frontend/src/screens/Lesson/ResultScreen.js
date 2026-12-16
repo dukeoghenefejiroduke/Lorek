@@ -28,7 +28,7 @@ const ResultScreen = ({ route, navigation }) => {
         {mistakes && mistakes.length > 0 && (
           <TouchableOpacity 
             style={[styles.button, styles.reviewButton]} 
-            onPress={() => navigation.navigate('ReviewScreen', { mistakes })}
+            onPress={() => navigation.navigate('Review', { mistakes })}
           >
             <MaterialIcons name="rate-review" size={20} color="#1a4c2e" />
             <Text style={styles.reviewButtonText}>Review Mistakes ({mistakes.length})</Text>

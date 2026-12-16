@@ -34,7 +34,7 @@ const HomeScreen = () => {
   const navigation = useNavigation();
   const { user } = useContext(AuthContext);
   const contextValue = useContext(ThemeContext) || {};
-  const { theme, isDarkMode, toggleTheme } = contextValue;
+  const { theme = lightTheme, isDarkMode = false, toggleTheme } = contextValue;
   
   const { activeLanguage } = useContext(LanguageContext);
   
@@ -72,12 +72,12 @@ const HomeScreen = () => {
   ], [activeLanguage?.name]);
 
   const features = useMemo(() => [
-    { title: 'Lessons', icon: '📚', screen: 'Course', gradient: ['#4CAF50', '#2E7D32'], description: 'Structured learning path' },
-    { title: 'Vocabulary', icon: '📖', screen: 'Vocabulary', gradient: ['#2196F3', '#1565C0'], description: 'Build your word bank' },
+    { title: 'Lessons', icon: '📚', screen: 'Lessons', gradient: ['#4CAF50', '#2E7D32'], description: 'Step-by-step daily lessons' },
+    { title: 'Vocabulary', icon: '📖', screen: 'Vocabulary', gradient: ['#2196F3', '#1565C0'], description: 'Everyday words & audio' },
     { title: 'Practice', icon: '✍️', screen: 'Practice', gradient: ['#FF9800', '#F57C00'], description: 'Speak & listen exercises' },
-    { title: 'Culture', icon: '🏛️', screen: 'Culture', gradient: ['#9C27B0', '#6A1B9A'], description: `Learn ${activeLanguage?.name || 'Izon'} traditions` },
-    { title: 'Community', icon: '👥', screen: 'Community', gradient: ['#E91E63', '#C2185B'], description: 'Connect with others' },
-    { title: 'Games', icon: '🎮', screen: 'Games', gradient: ['#00BCD4', '#0097A7'], description: 'Learn through play' },
+    { title: 'Culture', icon: '🏛️', screen: 'Culture', gradient: ['#9C27B0', '#6A1B9A'], description: `Explore ${activeLanguage?.name || 'Izon'} traditions` },
+    { title: 'Community', icon: '👥', screen: 'Community', gradient: ['#E91E63', '#C2185B'], description: 'Learn with others' },
+    { title: 'Games', icon: '🎮', screen: 'Games', gradient: ['#00BCD4', '#0097A7'], description: 'Fun word games' },
   ], [activeLanguage?.name]);
 
   useEffect(() => {
@@ -189,10 +189,7 @@ const HomeScreen = () => {
     outputRange: ['0deg', '360deg'],
   });
 
-  if (!theme) {
-    console.warn('DEBUG: ThemeContext value is missing or incomplete in HomeScreen:', { theme, isDarkMode });
-    return null;
-  }
+  const activeTheme = theme || lightTheme;
 
   return (
     <SafeAreaContainer backgroundColor={theme.background} edges={['top', 'left', 'right']}>
@@ -331,8 +328,8 @@ const HomeScreen = () => {
         {/* Achievements from API */}
         <View style={styles.achievementsSection}>
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Achievements</Text>
-            <TouchableOpacity onPress={() => navigation.navigate('achievements')}>
+            <Text style={[styles.sectionTitle, { color: activeTheme.text }]}>Achievements</Text>
+            <TouchableOpacity onPress={() => navigation.navigate('Achievements')}>
               <Text style={styles.seeAllText}>View All</Text>
             </TouchableOpacity>
           </View>

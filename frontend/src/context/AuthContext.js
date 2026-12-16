@@ -189,7 +189,8 @@ const refreshUser = async () => {
         // Check if session is still valid
         if (Date.now() < parsedExpiry) {
           try {
-            setUser(userData);
+            const normalizedUser = typeof userData === 'string' ? JSON.parse(userData) : userData;
+            setUser(normalizedUser);
             setIsAuthenticated(true);
             setSessionExpiry(parsedExpiry);
             
@@ -321,11 +322,16 @@ const refreshAuthToken = async (manualToken) => {
   // Restore session after network reconnection
   const restoreSession = async () => {
     const token = await get('token');
-    const userData = await get('user');
+    const rawUserData = await get('user');
     
-    if (token && userData && !user) {
-      setUser(userData);
-      setIsAuthenticated(true);
+    if (token && rawUserData && !user) {
+      try {
+        const userData = typeof rawUserData === 'string' ? JSON.parse(rawUserData) : rawUserData;
+        setUser(userData);
+        setIsAuthenticated(true);
+      } catch (e) {
+        console.error('Failed to restore user session:', e);
+      }
     }
   };
 
@@ -386,7 +392,8 @@ const refreshAuthToken = async (manualToken) => {
     try {
       const response = await authAPI.login({ email, password });
       
-      const { user, token, refreshToken, expiresIn } = response.data.data;
+      const payload = response.data?.data || response.data || {};
+      const { user, token, refreshToken, expiresIn } = payload;
       
       // Use the 'expiresIn' from server, fallback to 3600 seconds
       const secondsToExpiry = expiresIn || 3600; 
@@ -399,7 +406,7 @@ const refreshAuthToken = async (manualToken) => {
 
       if (token) storageItems.push(['token', token]);
       if (refreshToken) storageItems.push(['refreshToken', refreshToken]);
-      if (user) storageItems.push(['user', JSON.stringify(user)]); // Stringify to match MultiSet behavior
+      if (user) storageItems.push(['user', user]);
 
       await multiSet(storageItems);
       

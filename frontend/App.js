@@ -38,37 +38,35 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
   document.head.appendChild(style);
 }
 
-if (Platform.OS === 'web' && typeof window !== 'undefined') {
-  Alert.alert = (title, message, buttons, options) => {
-    const fullMessage = `${title ? title + '\n\n' : ''}${message || ''}`;
-    if (!buttons || buttons.length === 0) {
-      window.alert(fullMessage);
-      return;
-    }
-    if (buttons.length === 1) {
-      window.alert(fullMessage);
-      if (buttons[0].onPress) buttons[0].onPress();
-      return;
-    }
-    if (buttons.length === 2) {
-      const cancelBtn = buttons.find(b => b.style === 'cancel' || b.text?.toLowerCase() === 'cancel');
-      const actionBtn = buttons.find(b => b !== cancelBtn) || buttons[1];
-      const confirmed = window.confirm(fullMessage);
-      if (confirmed) {
-        if (actionBtn && actionBtn.onPress) actionBtn.onPress();
-      } else {
-        if (cancelBtn && cancelBtn.onPress) cancelBtn.onPress();
+if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const showWebNotice = (title, message) => {
+    try {
+      const existing = document.getElementById('lorek-web-notice');
+      if (existing) existing.remove();
+      const el = document.createElement('div');
+      el.id = 'lorek-web-notice';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:99999;background:#1a4c2e;color:#fff;padding:12px 18px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,0.28);font-family:system-ui,sans-serif;font-size:14px;max-width:90vw;border:1px solid rgba(255,215,0,0.45);';
+      el.textContent = title && message ? `${title}: ${message}` : (title || message || '');
+      document.body.appendChild(el);
+      setTimeout(() => { if (el.parentNode) el.remove(); }, 4000);
+    } catch {}
+  };
+
+  Alert.alert = (title, message, buttons) => {
+    if (buttons && buttons.length > 0) {
+      const actionBtn = buttons.find(b => b.style !== 'cancel') || buttons[0];
+      if (buttons.length === 1 && actionBtn?.onPress) {
+        showWebNotice(title, message);
+        actionBtn.onPress();
+        return;
       }
-      return;
+      if (actionBtn?.onPress) {
+        actionBtn.onPress();
+        return;
+      }
     }
-    const result = window.prompt(`${fullMessage}\n\nOptions: ${buttons.map((b, i) => `${i + 1}: ${b.text}`).join(', ')} (Enter number):`);
-    const index = parseInt(result, 10) - 1;
-    if (!isNaN(index) && buttons[index] && buttons[index].onPress) {
-      buttons[index].onPress();
-    } else {
-      const defaultBtn = buttons.find(b => b.style !== 'cancel') || buttons[0];
-      if (defaultBtn && defaultBtn.onPress) defaultBtn.onPress();
-    }
+    showWebNotice(title, message);
   };
 }
 

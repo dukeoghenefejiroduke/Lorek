@@ -23,7 +23,21 @@
         flex: 1;
       }
     </style>
-  <link rel="icon" href="/app/favicon.ico" /></head>
+      <link rel="preload" href="/assets/node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/Ionicons.b4eb097d35f44ed943676fd56f6bdc51.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="/assets/node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/MaterialIcons.4e85bc9ebe07e0340c9c4fc2f6c38908.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="/assets/node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/MaterialCommunityIcons.6e435534bd35da5fef04168860a9b8fa.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="/assets/node_modules/@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/FontAwesome5_Solid.605ed7926cf39a2ad5ec2d1f9d391d3d.ttf" as="font" type="font/ttf" crossorigin />
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          regs.forEach(function (reg) {
+            var s = (reg.active && reg.active.scriptURL) || (reg.installing && reg.installing.scriptURL) || "";
+            if (s.indexOf("dev-sw") !== -1) { reg.unregister().catch(function () {}); }
+          });
+        }).catch(function () {});
+      }
+    </script>
+  </head>
 
   <body>
     <!-- Use static rendering with Expo Router to support running without JavaScript. -->
@@ -32,6 +46,6 @@
     </noscript>
     <!-- The root element for your Expo app. -->
     <div id="root"></div>
-  <script src="/app/_expo/static/js/web/AppEntry-18b511c58d59d6501fe9f1ef01c9373b.js" defer></script>
+  <script src="/app/_expo/static/js/web/AppEntry-533c671c1d15f98e993d28016b5cfa91.js" defer></script>
 </body>
 </html>

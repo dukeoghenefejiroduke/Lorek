@@ -15,7 +15,7 @@ export const LanguageProvider = ({ children }) => {
         // Immediately check and restore the language the user was in before leaving the app
         const savedCode = await get('userLanguageCode');
         if (savedCode) {
-          setActiveLanguage({ code: savedCode, name: savedCode === 'OGB' ? 'Ogbia' : 'Izon' });
+          setActiveLanguage({ code: savedCode, name: savedCode.toUpperCase().startsWith('OGB') ? 'Ogbia' : 'Izon' });
         }
       } catch (e) {
         console.warn('Failed to load saved language from storage on startup', e);
@@ -42,7 +42,7 @@ export const LanguageProvider = ({ children }) => {
       // Fallback if network/API fails
       const savedCode = await get('userLanguageCode');
       if (!activeLanguage) {
-        setActiveLanguage({ code: savedCode || 'IZON', name: savedCode === 'OGB' ? 'Ogbia' : 'Izon' });
+        setActiveLanguage({ code: savedCode || 'IZON', name: savedCode?.toUpperCase().startsWith('OGB') ? 'Ogbia' : 'Izon' });
       }
     } finally {
       setLoadingLanguage(false);
@@ -55,7 +55,7 @@ export const LanguageProvider = ({ children }) => {
       : (languageInput?.code || languageInput);
     
     const lang = supportedLanguages.find(l => l.code === code) || 
-                 (typeof languageInput === 'object' ? languageInput : { code, name: code === 'OGB' ? 'Ogbia' : 'Izon' });
+                 (typeof languageInput === 'object' ? languageInput : { code, name: code?.toUpperCase().startsWith('OGB') ? 'Ogbia' : 'Izon' });
                  
     if (lang) {
       if (lang.code) {

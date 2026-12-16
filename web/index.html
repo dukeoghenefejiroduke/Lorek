@@ -4,7 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Lorek Language App | Master Izon & Regional Languages</title>
-    <link rel="icon" href="favicon.ico">
+    <link rel="icon" href="/favicon.ico">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#1a4c2e">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <style>
         :root {
             --primary: #1a4c2e;
@@ -290,6 +293,131 @@
             text-decoration: none;
         }
 
+        .devices-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-top: 2rem;
+            text-align: left;
+        }
+
+        .device-card {
+            background: rgba(11, 31, 19, 0.55);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 16px;
+            padding: 1.35rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 0.75rem;
+        }
+
+        .device-card h4 {
+            margin: 0;
+            color: var(--gold);
+            font-size: 1.05rem;
+        }
+
+        .device-card p {
+            margin: 0;
+            font-size: 0.88rem;
+            color: rgba(255, 255, 255, 0.78);
+            line-height: 1.45;
+        }
+
+        .device-btn {
+            display: inline-block;
+            text-align: center;
+            background: rgba(255, 255, 255, 0.14);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            border-radius: 10px;
+            padding: 10px 14px;
+            font-size: 0.88rem;
+            font-weight: 700;
+            text-decoration: none;
+            cursor: pointer;
+            transition: background 0.2s, transform 0.2s;
+        }
+
+        .device-btn:hover {
+            background: rgba(255, 215, 0, 0.22);
+            border-color: var(--gold);
+            transform: translateY(-1px);
+        }
+
+        .device-btn-primary {
+            background: linear-gradient(135deg, #FFD700 0%, #FFA000 100%);
+            color: #111827;
+            border: none;
+        }
+
+        .lang-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 1rem;
+            margin-top: 2rem;
+        }
+
+        .lang-card {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 16px;
+            padding: 1.25rem;
+        }
+
+        .lang-card h4 {
+            margin: 0 0 0.25rem;
+            color: #fff;
+            font-size: 1.1rem;
+        }
+
+        .lang-meta {
+            color: var(--gold);
+            font-size: 0.8rem;
+            font-weight: 600;
+            margin-bottom: 0.4rem;
+        }
+
+        .lang-card p {
+            margin: 0;
+            font-size: 0.88rem;
+            color: rgba(255, 255, 255, 0.75);
+        }
+
+        .modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.72);
+            z-index: 250;
+            align-items: center;
+            justify-content: center;
+            padding: 1.25rem;
+        }
+
+        .modal-backdrop.open {
+            display: flex;
+        }
+
+        .modal-box {
+            background: #102a1b;
+            border: 1px solid rgba(255, 215, 0, 0.35);
+            border-radius: 20px;
+            max-width: 560px;
+            width: 100%;
+            padding: 2rem;
+            color: #fff;
+            max-height: 85vh;
+            overflow-y: auto;
+            text-align: left;
+        }
+
+        .modal-box h3 {
+            margin-top: 0;
+            color: var(--gold);
+        }
+
         @media (max-width: 768px) {
             .hero h2 { font-size: 2.4rem; }
             .stats-section { flex-direction: column; gap: 1.5rem; text-align: center; }
@@ -319,7 +447,8 @@
             
             <div class="hero-buttons">
                 <a href="/app" class="btn-launch">🚀 Launch Web App Now</a>
-                <a href="#download" class="btn-download">📱 Get Mobile App</a>
+                <a href="/practice-now" class="btn-download">✨ Quick Lesson (No Sign-Up)</a>
+                <a href="#download" class="btn-download">📱 Download for All Devices</a>
             </div>
 
             <div class="stats-section">
@@ -391,18 +520,146 @@
             </div>
         </div>
 
+        <div id="languages" class="section-container">
+            <div class="section-title">Languages Not on Google Translate</div>
+            <div class="section-subtitle">Built specifically for Niger Delta & Bayelsa heritage tongues — unlimited mistake-friendly practice with zero heart lockouts.</div>
+            <div class="lang-grid">
+                <div class="lang-card">
+                    <div class="lang-meta">Live Course · Bayelsa & Delta</div>
+                    <h4>Izon (Ịzọn)</h4>
+                    <p>Say "Ibasa" (Hello) & "Nua" (Thank you). Guided lessons, SOV word order, and proverbs.</p>
+                </div>
+                <div class="lang-card">
+                    <div class="lang-meta">Live Course · Oloibiri / Kolo</div>
+                    <h4>Ogbia (Agholo)</h4>
+                    <p>Say "Nua doo!" (Thank you very much). Greetings, kitchen words, and tone questions.</p>
+                </div>
+                <div class="lang-card">
+                    <div class="lang-meta">Community Archive · Yenagoa</div>
+                    <h4>Epie-Atissa</h4>
+                    <p>Say "Meyi" (Thank you). Preserve family expressions and elder greetings together.</p>
+                </div>
+                <div class="lang-card">
+                    <div class="lang-meta">Community Archive · Bayelsa</div>
+                    <h4>Nembe · Kalabari · Okrika</h4>
+                    <p>Regional river & coastal dialects alongside Engenni and Zarama heritage preservation.</p>
+                </div>
+            </div>
+        </div>
+
         <div id="download" class="download-banner">
-            <h3>Take Lorek Everywhere You Go</h3>
-            <p>Download the official mobile app for Android or access the full experience instantly in your web browser.</p>
-            <div style="display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; margin-top: 2rem;">
-                <a href="/app" class="btn-launch">🚀 Launch Web App Now</a>
-                <a href="#" class="btn-download">🤖 Download Android APK</a>
+            <h3>Take Lorek Everywhere — Available on All Devices</h3>
+            <p>Install Lorek on Android, iPhone & iPad, Windows, Mac, Linux, or launch directly in your browser with offline study support.</p>
+            <div class="devices-grid">
+                <div class="device-card">
+                    <div>
+                        <h4>🌐 Web Browser</h4>
+                        <p>Open the full Lorek app or try an instant no-signup lesson right away.</p>
+                    </div>
+                    <a href="/app" class="device-btn device-btn-primary">Launch Web App</a>
+                </div>
+                <div class="device-card">
+                    <div>
+                        <h4>🤖 Android</h4>
+                        <p>Install Lorek directly on Android Chrome or set up via Expo APK build.</p>
+                    </div>
+                    <button type="button" onclick="installLorekApp('android')" class="device-btn">Get for Android</button>
+                </div>
+                <div class="device-card">
+                    <div>
+                        <h4>🍎 iPhone & iPad</h4>
+                        <p>Add Lorek to your iOS Home Screen in 1 tap via Safari Share menu.</p>
+                    </div>
+                    <button type="button" onclick="openInstallGuide('ios')" class="device-btn">Get for iOS</button>
+                </div>
+                <div class="device-card">
+                    <div>
+                        <h4>💻 Windows, Mac & Linux</h4>
+                        <p>Install as a desktop app in Chrome/Edge or save an offline phrasebook file.</p>
+                    </div>
+                    <button type="button" onclick="installLorekApp('desktop')" class="device-btn">Get for Desktop</button>
+                </div>
+            </div>
+            <div style="margin-top: 1.5rem; display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap;">
+                <a href="/practice-now" class="btn-download" style="padding: 12px 22px; font-size: 0.95rem;">⚡ Try Interactive Sentence & Elder Roleplay</a>
+                <a href="/api/offline-phrasebook?lang=IZON" download="lorek-izon-phrasebook.html" class="btn-download" style="padding: 12px 22px; font-size: 0.95rem;">⬇️ Download Offline Phrasebook (.html)</a>
             </div>
         </div>
     </main>
 
     <footer>
-        <p>&copy; 2026 Lorek Language App. Empowering indigenous language preservation. | <a href="/app">Web App</a></p>
+        <p>&copy; 2026 Lorek Language App. Original & independent Niger Delta language platform. | <a href="/app">Web App</a> | <a href="/practice-now">Quick Practice</a> | <a href="#legal" onclick="event.preventDefault(); document.getElementById('legal-modal').classList.add('open');">Sources & Legal Notice</a></p>
     </footer>
+
+    <div id="install-modal" class="modal-backdrop" onclick="if(event.target===this)this.classList.remove('open')">
+        <div class="modal-box">
+            <h3 id="install-modal-title">Install Lorek on Your Device</h3>
+            <div id="install-modal-body" style="color: rgba(255,255,255,0.88); font-size: 0.95rem; line-height: 1.65;"></div>
+            <div style="margin-top: 1.5rem; display: flex; gap: 0.75rem; justify-content: flex-end; flex-wrap: wrap;">
+                <a href="/app" class="device-btn device-btn-primary">Open Web App</a>
+                <button type="button" onclick="document.getElementById('install-modal').classList.remove('open')" class="device-btn">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="legal-modal" class="modal-backdrop" onclick="if(event.target===this)this.classList.remove('open')">
+        <div class="modal-box">
+            <h3>Original Content, Sources & Legal Independence</h3>
+            <p style="color: rgba(255,255,255,0.88); font-size: 0.95rem;">
+                <strong>100% Independent Project:</strong> Lorek is an original community platform built for Niger Delta languages missing from Google Translate. All brand assets, code, UI, and lesson sequencing are original and contain no third-party trademarks, mascots, or copyrighted course content.
+            </p>
+            <p style="color: rgba(255,255,255,0.85); font-size: 0.92rem;">
+                <strong>Academic & Community Sources:</strong> Linguistic packs credit published research including Kay Williamson (1965), Caroline Isukul (Agholo/Ogbia Grammar), Ida Lawson-Ikuru (2018), U. Okunrinmeta (2013), T. S. Okotori (2022), and O. Evulewuru &amp; C. Uwasomba (2025), alongside community elder contributions.
+            </p>
+            <div style="margin-top: 1.5rem; text-align: right;">
+                <button type="button" onclick="document.getElementById('legal-modal').classList.remove('open')" class="device-btn device-btn-primary">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let deferredInstallPrompt = null;
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations().then(function (regs) {
+                regs.forEach(function (reg) {
+                    const url = (reg.active && reg.active.scriptURL) || (reg.installing && reg.installing.scriptURL) || '';
+                    if (url.indexOf('dev-sw') !== -1) {
+                        reg.unregister().catch(function () {});
+                    }
+                });
+            }).catch(function () {});
+            navigator.serviceWorker.register('/sw.js').catch(function () {});
+        }
+        window.addEventListener('beforeinstallprompt', function (e) {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+        });
+
+        async function installLorekApp(platform) {
+            if (deferredInstallPrompt) {
+                deferredInstallPrompt.prompt();
+                await deferredInstallPrompt.userChoice;
+                deferredInstallPrompt = null;
+                return;
+            }
+            openInstallGuide(platform);
+        }
+
+        function openInstallGuide(platform) {
+            const title = document.getElementById('install-modal-title');
+            const body = document.getElementById('install-modal-body');
+            if (platform === 'ios') {
+                title.textContent = 'Install Lorek on iPhone & iPad';
+                body.innerHTML = '<ol style="padding-left:1.25rem;"><li>Open this page in <strong>Safari</strong> on your iPhone or iPad.</li><li>Tap the <strong>Share</strong> icon (square with arrow pointing up).</li><li>Scroll down and tap <strong>Add to Home Screen</strong>.</li><li>Launch Lorek anytime like a native iOS app.</li></ol>';
+            } else if (platform === 'android') {
+                title.textContent = 'Install Lorek on Android';
+                body.innerHTML = '<ol style="padding-left:1.25rem;"><li>Open this page in <strong>Google Chrome</strong> on your Android phone.</li><li>Tap the <strong>⋮ menu</strong> at the top-right and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li><li>Or download the <a href="/api/offline-phrasebook?lang=IZON" download="lorek-izon-phrasebook.html" style="color:#FFD700;">offline study phrasebook (.html)</a> to read without internet.</li></ol>';
+            } else {
+                title.textContent = 'Install Lorek on Windows, Mac & Linux';
+                body.innerHTML = '<ol style="padding-left:1.25rem;"><li>Open this site in <strong>Chrome</strong> or <strong>Microsoft Edge</strong>.</li><li>Click the <strong>Install icon</strong> on the right side of your address bar (or menu → <em>Save and share → Install Lorek</em>).</li><li>You can also download the <a href="/api/offline-phrasebook?lang=IZON" download="lorek-izon-phrasebook.html" style="color:#FFD700;">portable offline phrasebook</a> for any laptop.</li></ol>';
+            }
+            document.getElementById('install-modal').classList.add('open');
+        }
+    </script>
 </body>
 </html>

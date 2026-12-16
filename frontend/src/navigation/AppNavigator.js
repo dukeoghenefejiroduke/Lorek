@@ -4,16 +4,15 @@ import {
   TouchableOpacity,
   Animated,
   StyleSheet,
-  Dimensions,
+  useWindowDimensions,
   StatusBar,
   Text,
   Image,
   Platform,
   Modal,
-  TextInput,
   Alert,
   ScrollView,
-  } from 'react-native';
+} from 'react-native';
   import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons, MaterialIcons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
@@ -81,7 +80,6 @@ import RemindersScreen from '../screens/RemindersScreen';
 import VocabularyDetailScreen from '../screens/vocabulary/VocabularyDetailScreen';
 import SpeakerUploadScreen from '../screens/speaker/SpeakerUploadScreen';
 
-const { width, height } = Dimensions.get('window');
 const Stack = createNativeStackNavigator();
 
 const SCREENS_WITH_LANGUAGE_SELECTOR = ['Home', 'Lessons', 'Vocabulary', 'Practice', 'Progress', 'Leaderboard', 'Translator'];
@@ -98,6 +96,7 @@ const menuItemsLoggedOut = [
 ];
 
 function MainApp({ navigation }) {
+  const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { user, logout, refreshUser } = useContext(AuthContext);
   const { activeLanguage } = useContext(LanguageContext);
@@ -159,9 +158,6 @@ function MainApp({ navigation }) {
   
   const [currentScreen, setCurrentScreen] = React.useState('Home');
   const [menuVisible, setMenuVisible] = React.useState(false);
-  const [selectedCategory, setSelectedCategory] = React.useState('Learning');
-  const [searchVisible, setSearchVisible] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
   const [languageSwitcherVisible, setLanguageSwitcherVisible] = useState(false);
 
   const menuData = user ? menuItemsLoggedIn : menuItemsLoggedOut;
@@ -488,6 +484,7 @@ function MainApp({ navigation }) {
             style={[
               styles.menuContainer,
               {
+                maxHeight: height * 0.8,
                 backgroundColor: theme.card,
                 transform: [
                   { translateY: menuTranslateY },
@@ -529,6 +526,7 @@ function MainApp({ navigation }) {
                         key={item.name}
                         style={[
                           styles.menuItem,
+                          { width: Math.max(72, (width - 80) / 4) },
                           currentScreen === item.name && { transform: [{ scale: 1.05 }] },
                         ]}
                         onPress={() => selectItem(item)}
@@ -553,7 +551,10 @@ function MainApp({ navigation }) {
             <View style={[styles.menuFooter, { borderTopColor: theme.border }]}>
               <TouchableOpacity 
                 style={[styles.menuFooterButton, { backgroundColor: theme.background }]}
-                onPress={() => navigation.navigate('AboutApp')}
+                onPress={() => {
+                  closeMenu();
+                  navigation.navigate('AboutApp');
+                }}
               >
                 <Ionicons name="information-circle" size={20} color={theme.subText} />
                 <Text style={[styles.menuFooterText, { color: theme.subText }]}>About</Text>
@@ -598,49 +599,6 @@ function MainApp({ navigation }) {
           </LinearGradient>
         </TouchableOpacity>
       </Animated.View>
-
-      {/* Search Modal */}
-      <Modal
-        animationType="slide"
-        transparent={true}
-        visible={searchVisible}
-        onRequestClose={() => setSearchVisible(false)}
-      >
-        <BlurView intensity={90} style={styles.searchModalOverlay}>
-          <View style={styles.searchModalContent}>
-            <View style={styles.searchHeader}>
-              <TouchableOpacity onPress={() => setSearchVisible(false)}>
-                <Ionicons name="arrow-back" size={24} color="#fff" />
-              </TouchableOpacity>
-              <Text style={styles.searchTitle}>Search</Text>
-              <View style={{ width: 24 }} />
-            </View>
-
-            <View style={styles.searchInputContainer}>
-              <Ionicons name="search" size={20} color="#999" />
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Search words, lessons..."
-                placeholderTextColor="#999"
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                autoFocus
-              />
-              {searchQuery.length > 0 && (
-                <TouchableOpacity onPress={() => setSearchQuery('')}>
-                  <Ionicons name="close-circle" size={20} color="#999" />
-                </TouchableOpacity>
-              )}
-            </View>
-
-            <View style={styles.searchResults}>
-              <Text style={styles.searchResultsPlaceholder}>
-                Start typing to search...
-              </Text>
-            </View>
-          </View>
-        </BlurView>
-      </Modal>
 
       <LanguageSwitcher
         visible={languageSwitcherVisible}
@@ -815,7 +773,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     borderTopLeftRadius: 30,
     borderTopRightRadius: 30,
-    maxHeight: height * 0.8,
     elevation: 20,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -4 },
@@ -874,7 +831,6 @@ const styles = StyleSheet.create({
   },
   menuItem: {
     alignItems: 'center',
-    width: (width - 80) / 4,
   },
   menuItemActive: {
     transform: [{ scale: 1.05 }],
@@ -920,54 +876,6 @@ const styles = StyleSheet.create({
   menuFooterText: {
     fontSize: 14,
     color: '#666',
-  },
-  searchModalOverlay: {
-    flex: 1,
-    justifyContent: 'flex-start',
-  },
-  searchModalContent: {
-    flex: 1,
-    backgroundColor: '#fff',
-    paddingTop: Platform.OS === 'ios' ? 60 : 40,
-  },
-  searchHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingBottom: 15,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f0f0f0',
-  },
-  searchTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#333',
-  },
-  searchInputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#f5f5f5',
-    margin: 20,
-    paddingHorizontal: 15,
-    borderRadius: 25,
-    height: 50,
-    gap: 10,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 16,
-    color: '#333',
-  },
-  searchResults: {
-    flex: 1,
-    paddingHorizontal: 20,
-  },
-  searchResultsPlaceholder: {
-    textAlign: 'center',
-    color: '#999',
-    marginTop: 40,
-    fontSize: 14,
   },
 });
 

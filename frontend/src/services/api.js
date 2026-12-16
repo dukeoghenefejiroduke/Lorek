@@ -18,21 +18,21 @@ const ENV = {
   },
   staging: {
     API_URL: 'https://lorek.onrender.com/api',
-    TIMEOUT: 90000,
-    RETRY_ATTEMPTS: 4,
+    TIMEOUT: 15000,
+    RETRY_ATTEMPTS: 2,
     CACHE_TTL: 1800000, // 30 minutes
   },
   production: {
     API_URL: 'https://lorek.onrender.com/api',
-    TIMEOUT: 90000,
-    RETRY_ATTEMPTS: 4,
+    TIMEOUT: 15000,
+    RETRY_ATTEMPTS: 2,
     CACHE_TTL: 900000, // 15 minutes
   }
 };
 
 // Determine environment (default to production if no .env / EXPO_PUBLIC_APP_ENV is provided)
 const ENVIRONMENT = process.env.EXPO_PUBLIC_APP_ENV || 'production';
-const config = ENV[ENVIRONMENT];
+const config = ENV[ENVIRONMENT] || ENV.production;
 
 // Helper to get language headers
 export const getLanguageHeaders = async () => {
@@ -42,9 +42,12 @@ export const getLanguageHeaders = async () => {
 
 // Get appropriate API URL based on platform
 const getApiUrl = () => {
-    
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+    return process.env.EXPO_PUBLIC_API_URL || `${window.location.origin}/api`;
+  }
+
   if (ENVIRONMENT !== 'development') return config.API_URL;
-  
+
   if (Platform.OS === 'ios') {
     return process.env.EXPO_PUBLIC_API_URL_IOS || config.API_URL_IOS;
   } else if (Platform.OS === 'android') {
@@ -75,7 +78,7 @@ const extractLanguageCode = (value) => {
   return (value.code || value.language || DEFAULT_LANGUAGE_CODE).toUpperCase();
 };
 
-// Request deduplication
+// Request tracking
 const pendingRequests = new Map();
 
 const api = axios.create({
@@ -91,40 +94,6 @@ const api = axios.create({
   maxRedirects: 5,
   validateStatus: (status) => status >= 200 && status < 300,
 });
-
-api.interceptors.request.use(async (config) => {
-    // Unique key for the request
-    const requestKey = `${config.method}:${config.url}:${JSON.stringify(config.params)}`;
-    
-    if (pendingRequests.has(requestKey)) {
-        // Return existing promise
-        return Promise.reject({ deduplicated: true, promise: pendingRequests.get(requestKey) });
-    }
-    
-    // Create promise
-    const promise = new Promise((resolve) => resolve(config));
-    pendingRequests.set(requestKey, promise);
-    
-    return config;
-});
-
-api.interceptors.response.use(
-    (response) => {
-        // Remove from pending
-        const requestKey = `${response.config.method}:${response.config.url}:${JSON.stringify(response.config.params)}`;
-        pendingRequests.delete(requestKey);
-        
-        return response;
-    },
-    (error) => {
-        // Remove from pending
-        if (error.config) {
-            const requestKey = `${error.config.method}:${error.config.url}:${JSON.stringify(error.config.params)}`;
-            pendingRequests.delete(requestKey);
-        }
-        return Promise.reject(error);
-    }
-);
 
 import { addToSyncQueue, processSyncQueue } from './syncService';
 
@@ -507,7 +476,9 @@ logout: async () => {
   changePassword: (data) => api.post('/auth/change-password', data),
   
   getProfile: () => api.get('/auth/profile'),
-  
+
+  validateToken: () => api.get('/auth/profile'),
+
   updateProfile: (data) => api.put('/auth/profile', data),
   
 };
@@ -623,7 +594,7 @@ export const lessonAPI = {
     delete: (id) => api.delete(`/lessons/${id}`), // Archives the lesson
     publish: (id) => api.post(`/lessons/${id}/publish`),
     getStats: () => api.get('/lessons/stats/overview'),
-    getAdminLessons: () => axios.get('/api/lessons?adminView=true'), 
+    getAdminLessons: () => api.get('/lessons?adminView=true'), 
 
     // Public Methods
     public: {
@@ -726,7 +697,7 @@ export const notificationAPI = {
 
 // --- CONTENT API ---
 export const contentAPI = {
-  getHierarchy: () => api.get('/content/hierarchy', { headers: getLanguageHeaders() }),
+  getHierarchy: async () => api.get('/content/hierarchy', { headers: await getLanguageHeaders() }),
 };
 
 
