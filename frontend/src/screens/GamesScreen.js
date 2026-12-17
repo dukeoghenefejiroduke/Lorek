@@ -25,6 +25,7 @@ import { ThemeContext, lightTheme } from '../context/ThemeContext';
 import { LanguageContext } from '../context/LanguageContext';
 
 import { gamesAPI } from '../services/api';
+import { toText, toOptionLabel, isOptionCorrect } from '../utils/localizedText';
 
 const { width } = Dimensions.get('window');
 
@@ -131,8 +132,8 @@ useEffect(() => {
   questions.forEach(q => {
     const id = q.questionId || q.id;
     // Map 'native' to whatever the target language word is
-    const native = q.native || q.izon || q.izonWord || q.questionData?.native || q.questionData?.izon;
-    const english = q.english || q.englishTranslation || q.questionData?.english;
+    const native = toText(q.native || q.izon || q.izonWord || q.questionData?.native || q.questionData?.izon);
+    const english = toText(q.english || q.englishTranslation || q.questionData?.english);
 
     if (native && id) {
       pairs.push({ id, text: native, type: 'native', matched: false });
@@ -243,8 +244,8 @@ const SpellingGame = ({ questions, onComplete, onClose, maxScore, theme, isDarkM
 // ... rest of methods ...
 
   // Matching your data structure fallback
-  const targetSpelling = currentWord.izonWord || currentWord.izon || currentWord.questionData?.izon || "";
-  const promptEnglish = currentWord.englishTranslation || currentWord.english || currentWord.questionData?.english || "";
+  const targetSpelling = toText(currentWord.izonWord || currentWord.izon || currentWord.questionData?.izon);
+  const promptEnglish = toText(currentWord.englishTranslation || currentWord.english || currentWord.questionData?.english);
 
   const checkSpelling = () => {
     if (!userSpelling.trim()) return;
@@ -329,15 +330,16 @@ const QuizGame = ({ questions, onComplete, onClose, maxScore, theme, isDarkMode 
   const data = currentQuestion?.questionData || {};
   const options = data.options || [];
   const correctAnswer = data.correctAnswer;
-  const questionText = data.question || "Question missing";
+  const questionText = toText(data.question, "Question missing");
 
   const handleAnswer = (selectedIndex) => {   
-    const isCorrect = options[selectedIndex] === correctAnswer;
+    const chosen = options[selectedIndex];
+    const isCorrect = isOptionCorrect(chosen, correctAnswer);
     setSelectedOption(selectedIndex);
 
     const currentAnswer = { 
       questionId: currentQuestion.questionId || currentQuestion.id, 
-      answer: options[selectedIndex], // Sending the string, not the index
+      answer: toOptionLabel(chosen), // Sending the string, not the object or index
       isCorrect: isCorrect 
     };
 
@@ -400,7 +402,7 @@ const QuizGame = ({ questions, onComplete, onClose, maxScore, theme, isDarkMode 
               { color: theme.text },
               selectedOption === idx && styles.quizOptionTextSelected,
             ]}>
-              {option}
+              {toOptionLabel(option)}
             </Text>
           </TouchableOpacity>
         ))}
@@ -421,8 +423,8 @@ const FlashcardsGame = ({ questions, onComplete, onClose, maxScore, theme, isDar
   const hasSubmitted = useRef(false);
 
   const currentCard = questions[currentIndex];
-  const izon = currentCard.izonWord || currentCard.izon || currentCard.questionData?.izon;
-  const english = currentCard.englishTranslation || currentCard.english || currentCard.questionData?.english;
+  const izon = toText(currentCard.izonWord || currentCard.izon || currentCard.questionData?.izon);
+  const english = toText(currentCard.englishTranslation || currentCard.english || currentCard.questionData?.english);
 
   const handleProgress = (known) => {
     const newScore = known ? score + 10 : score;

@@ -3,10 +3,11 @@ import { View, Text, Button } from 'react-native';
 import { useExerciseEngine } from '../../context/ExerciseEngineContext';
 import { useAudioRecorder } from '../../hooks/useAudioRecorder';
 import MultipleChoiceRenderer from './renderers/MultipleChoiceRenderer';
+import { toText } from '../../utils/localizedText';
 
 // Updated placeholders/renderers
-const TranslationRenderer = ({ exercise, onComplete }) => <Text>Translation: {exercise.question.english}</Text>;
-const ListeningRenderer = ({ exercise, onComplete }) => <Text>Listening: {exercise.question.english}</Text>;
+const TranslationRenderer = ({ exercise, onComplete }) => <Text>Translation: {toText(exercise?.question)}</Text>;
+const ListeningRenderer = ({ exercise, onComplete }) => <Text>Listening: {toText(exercise?.question)}</Text>;
 
 const SpeakingRenderer = ({ exercise, onComplete }) => {
     const { startRecording, stopRecording, isRecording } = useAudioRecorder();
@@ -23,7 +24,7 @@ const SpeakingRenderer = ({ exercise, onComplete }) => {
 
     return (
         <View>
-            <Text>Speaking: {exercise.question}</Text>
+            <Text>Speaking: {toText(exercise?.question)}</Text>
             <Button 
                 title={isRecording ? "Stop Recording" : "Start Speaking"} 
                 onPress={handleSpeak}
@@ -32,14 +33,14 @@ const SpeakingRenderer = ({ exercise, onComplete }) => {
     );
 };
 
-const FillBlankRenderer = ({ exercise, onComplete }) => <Text>Fill Blank: {exercise.question.english}</Text>;
-const WordBankRenderer = ({ exercise, onComplete }) => <Text>Word Bank: {exercise.question.english}</Text>;
-const SelectTranslationRenderer = ({ exercise, onComplete }) => <Text>Select Translation: {exercise.question.english}</Text>;
-const TypeTranslationRenderer = ({ exercise, onComplete }) => <Text>Type Translation: {exercise.question.english}</Text>;
-const ImageSelectionRenderer = ({ exercise, onComplete }) => <Text>Image Selection: {exercise.question.english}</Text>;
-const MatchingRenderer = ({ exercise, onComplete }) => <Text>Matching: {exercise.question.english}</Text>;
-const SentenceArrangementRenderer = ({ exercise, onComplete }) => <Text>Reorder: {exercise.question.english}</Text>;
-const PronunciationRenderer = ({ exercise, onComplete }) => <Text>Pronunciation: {exercise.question.english}</Text>;
+const FillBlankRenderer = ({ exercise, onComplete }) => <Text>Fill Blank: {toText(exercise?.question)}</Text>;
+const WordBankRenderer = ({ exercise, onComplete }) => <Text>Word Bank: {toText(exercise?.question)}</Text>;
+const SelectTranslationRenderer = ({ exercise, onComplete }) => <Text>Select Translation: {toText(exercise?.question)}</Text>;
+const TypeTranslationRenderer = ({ exercise, onComplete }) => <Text>Type Translation: {toText(exercise?.question)}</Text>;
+const ImageSelectionRenderer = ({ exercise, onComplete }) => <Text>Image Selection: {toText(exercise?.question)}</Text>;
+const MatchingRenderer = ({ exercise, onComplete }) => <Text>Matching: {toText(exercise?.question)}</Text>;
+const SentenceArrangementRenderer = ({ exercise, onComplete }) => <Text>Reorder: {toText(exercise?.question)}</Text>;
+const PronunciationRenderer = ({ exercise, onComplete }) => <Text>Pronunciation: {toText(exercise?.question)}</Text>;
 
 const renderers = {
   'multiple-choice': MultipleChoiceRenderer,

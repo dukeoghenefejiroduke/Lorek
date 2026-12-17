@@ -18,6 +18,7 @@ import Translation from '../../components/exercise/Translation';
 import FillBlank from '../../components/exercise/FillBlank';
 import Matching from '../../components/exercise/Matching';
 import Reorder from '../../components/exercise/Reorder';
+import { toText } from '../../utils/localizedText';
 
 
 const { width } = Dimensions.get('window');
@@ -138,9 +139,9 @@ const completeLesson = async () => {
     if (ans && !ans.correct) {
       const correctOpt = ex.options?.find(o => o.isCorrect);
       return {
-        question: ex.question || ex.prompt || ex.instruction || `Exercise ${i + 1}`,
-        correctAnswer: correctOpt?.english || correctOpt?.izon || getCorrectAnswerString(ex.correctAnswer) || 'N/A',
-        explanation: ex.explanation || 'Review this word or grammar concept.',
+        question: toText(ex.question || ex.prompt || ex.instruction, `Exercise ${i + 1}`),
+        correctAnswer: toText(correctOpt?.english || correctOpt?.izon || getCorrectAnswerString(ex.correctAnswer), 'N/A'),
+        explanation: toText(ex.explanation, 'Review this word or grammar concept.'),
       };
     }
     return null;
@@ -246,8 +247,8 @@ const handleMultipleChoice = (optionId) => {
 
           {content?.grammar?.length > 0 && content.grammar.map((item, i) => (
             <View key={i} style={[styles.contentCard, { backgroundColor: theme.card }]}>
-              <View style={styles.cardHeader}><Ionicons name="book" size={20} color="#4CAF50" /><Text style={styles.cardTitle}>{item?.title?.english || item?.title || ''}</Text></View>
-              <Text style={styles.cardText}>{item?.explanation?.english || item?.explanation || ''}</Text>
+              <View style={styles.cardHeader}><Ionicons name="book" size={20} color="#4CAF50" /><Text style={styles.cardTitle}>{toText(item?.title)}</Text></View>
+              <Text style={styles.cardText}>{toText(item?.explanation)}</Text>
             </View>
           ))}
 
@@ -255,15 +256,15 @@ const handleMultipleChoice = (optionId) => {
             <View style={[styles.contentCard, { backgroundColor: theme.card }]}>
               <View style={styles.cardHeader}><MaterialIcons name="translate" size={20} color="#2196F3" /><Text style={styles.cardTitle}>Sentence Examples</Text></View>
               {content.examples.map((ex, i) => (
-                <View key={i} style={styles.exampleRow}><Text style={styles.izonText}>{ex?.izon || ''}</Text><Text style={[styles.englishText, { color: theme.subText }]}>{ex?.english || ''}</Text></View>
+                <View key={i} style={styles.exampleRow}><Text style={styles.izonText}>{toText(ex?.izon)}</Text><Text style={[styles.englishText, { color: theme.subText }]}>{toText(ex?.english)}</Text></View>
               ))}
             </View>
           )}
 
           {content?.culturalNotes?.length > 0 && content.culturalNotes.map((note, i) => (
             <View key={i} style={[styles.contentCard, styles.cultureCard, { backgroundColor: theme.card }]}>
-              <View style={styles.cardHeader}><FontAwesome5 name="landmark" size={18} color="#FF9800" /><Text style={styles.cardTitle}>{note?.title?.english || note?.title || ''}</Text></View>
-              <Text style={styles.cultureText}>{note?.content?.english || note?.content || ''}</Text>
+              <View style={styles.cardHeader}><FontAwesome5 name="landmark" size={18} color="#FF9800" /><Text style={styles.cardTitle}>{toText(note?.title)}</Text></View>
+              <Text style={styles.cultureText}>{toText(note?.content)}</Text>
             </View>
           ))}
 
@@ -449,7 +450,7 @@ const handleMultipleChoice = (optionId) => {
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <StatusBar barStyle="light-content" />
       <LinearGradient colors={getLevelColor()} style={styles.header}>
-        <Text style={styles.headerTitle}>{isLearningMode ? "Learn" : "Quiz"}: {lesson?.title?.english || lesson?.title || ''}</Text>
+        <Text style={styles.headerTitle}>{isLearningMode ? "Learn" : "Quiz"}: {toText(lesson?.title)}</Text>
         {!isLearningMode && (
           <View style={styles.progressBarContainer}>
             <Animated.View style={[styles.progressBar, { width: progressAnim.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }) }]} />

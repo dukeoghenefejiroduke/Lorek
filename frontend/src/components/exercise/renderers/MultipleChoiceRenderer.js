@@ -1,28 +1,33 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { toText, toOptionLabel, isOptionCorrect } from '../../../utils/localizedText';
 
 const MultipleChoiceRenderer = ({ exercise, onComplete }) => {
   const [selected, setSelected] = useState(null);
 
   const handleSelect = (option) => {
     setSelected(option);
-    const isCorrect = option === exercise.correctAnswer;
-    onComplete(isCorrect, option);
+    const isCorrect = isOptionCorrect(option, exercise.correctAnswer);
+    onComplete(isCorrect, toOptionLabel(option));
   };
 
   return (
     <View style={styles.container}>
-      <Text style={styles.question}>{exercise.question}</Text>
-      {exercise.options.map((option, index) => (
-        <TouchableOpacity
-          key={index}
-          style={[styles.option, selected === option && (option === exercise.correctAnswer ? styles.correct : styles.incorrect)]}
-          onPress={() => handleSelect(option)}
-          disabled={selected !== null}
-        >
-          <Text>{option}</Text>
-        </TouchableOpacity>
-      ))}
+      <Text style={styles.question}>{toText(exercise?.question)}</Text>
+      {(exercise?.options || []).map((option, index) => {
+        const isSelected = selected === option || (selected !== null && toOptionLabel(selected) === toOptionLabel(option));
+        const isCorrect = isOptionCorrect(option, exercise.correctAnswer);
+        return (
+          <TouchableOpacity
+            key={index}
+            style={[styles.option, isSelected && (isCorrect ? styles.correct : styles.incorrect)]}
+            onPress={() => handleSelect(option)}
+            disabled={selected !== null}
+          >
+            <Text>{toOptionLabel(option)}</Text>
+          </TouchableOpacity>
+        );
+      })}
     </View>
   );
 };

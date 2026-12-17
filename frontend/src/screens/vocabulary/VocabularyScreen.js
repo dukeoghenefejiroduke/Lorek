@@ -32,6 +32,7 @@ import ScreenHeader from '../../components/ScreenHeader';
 import LanguageSwitcher from '../../components/LanguageSwitcher';
 import LoadingOverlay from '../../components/LoadingOverlay';
 import { handleGlobalError } from '../../utils/errorHandler';
+import { toText } from '../../utils/localizedText';
 
 const { width } = Dimensions.get('window');
 
@@ -668,7 +669,7 @@ const playAudio = async (wordId) => {
                 {selectedWord.pronunciation && (
                   <View style={styles.modalSection}>
                     <Text style={[styles.modalSectionTitle, { color: theme.text }]}>Pronunciation</Text>
-                    <Text style={[styles.modalPronunciation, { backgroundColor: `${theme.success}20`, color: theme.success }]}>{selectedWord.pronunciation}</Text>
+                    <Text style={[styles.modalPronunciation, { backgroundColor: `${theme.success}20`, color: theme.success }]}>{toText(selectedWord.pronunciation)}</Text>
                   </View>
                 )}
 
@@ -678,8 +679,8 @@ const playAudio = async (wordId) => {
                     <Text style={[styles.modalSectionTitle, { color: theme.text }]}>Examples</Text>
                     {selectedWord.examples.map((example, index) => (
                       <View key={index} style={styles.exampleItem}>
-                        <Text style={[styles.exampleIzon, { color: theme.text }]}>• {example.izon}</Text>
-                        <Text style={[styles.exampleEnglish, { color: theme.subText }]}>{example.english}</Text>
+                        <Text style={[styles.exampleIzon, { color: theme.text }]}>• {toText(example?.izon)}</Text>
+                        <Text style={[styles.exampleEnglish, { color: theme.subText }]}>{toText(example?.english)}</Text>
                       </View>
                     ))}
                   </View>
@@ -690,7 +691,7 @@ const playAudio = async (wordId) => {
                   <View style={styles.modalSection}>
                     <Text style={[styles.modalSectionTitle, { color: theme.text }]}>Cultural Note</Text>
                     <Text style={[styles.culturalNote, { backgroundColor: `${theme.warning}20`, color: theme.text }]}>
-                      {selectedWord.culturalNote}
+                      {toText(selectedWord.culturalNote)}
                     </Text>
                   </View>
                 )}

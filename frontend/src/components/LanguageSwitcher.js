@@ -18,6 +18,7 @@ import haptics from '../utils/haptics';
 
 import { languagesAPI } from '../services/api';
 import { LanguageContext } from '../context/LanguageContext';
+import { toText } from '../utils/localizedText';
 
 const LanguageSwitcher = ({ visible, onClose, onLanguageChange }) => {
   const { activeLanguage: contextLanguage, changeLanguage } = useContext(LanguageContext);
@@ -108,11 +109,11 @@ const LanguageSwitcher = ({ visible, onClose, onLanguageChange }) => {
         </View>
         <View style={styles.languageInfo}>
           <Text style={[styles.languageName, isActive && styles.activeLanguageName]}>
-            {item.name}
+            {toText(item?.name)}
           </Text>
-          <Text style={styles.languageNativeName}>{item.nativeName}</Text>
+          <Text style={styles.languageNativeName}>{toText(item?.nativeName)}</Text>
           <Text style={styles.languageDescription} numberOfLines={1}>
-            {item.description}
+            {toText(item?.description)}
           </Text>
         </View>
         {isActive && (
@@ -170,8 +171,8 @@ const LanguageSwitcher = ({ visible, onClose, onLanguageChange }) => {
                   <View style={styles.activeLanguageCard}>
                     <Text style={styles.activeLanguageEmoji}>{activeLanguage.icon || '🌍'}</Text>
                     <View>
-                      <Text style={styles.activeLanguageName}>{activeLanguage.name}</Text>
-                      <Text style={styles.activeLanguageNative}>{activeLanguage.nativeName}</Text>
+                      <Text style={styles.activeLanguageName}>{toText(activeLanguage?.name)}</Text>
+                      <Text style={styles.activeLanguageNative}>{toText(activeLanguage?.nativeName)}</Text>
                     </View>
                   </View>
                 )}

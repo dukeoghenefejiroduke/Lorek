@@ -29,6 +29,7 @@ import { AuthContext } from '../context/AuthContext';
 import { progressAPI } from '../services/api';
 import { format } from 'date-fns';
 import { ThemeContext, lightTheme } from '../context/ThemeContext';
+import { toText } from '../utils/localizedText';
 
 const { width } = Dimensions.get('window');
 
@@ -103,7 +104,7 @@ const CategoryProgressItem = ({ category, index }) => (
 const LessonProgressItem = ({ item }) => (
   <View style={styles.lessonItem}>
     <View style={styles.lessonInfo}>
-      <Text style={styles.lessonName}>{item.lessonTitle}</Text>
+      <Text style={styles.lessonName}>{toText(item?.lessonTitle)}</Text>
       <View style={styles.lessonMeta}>
         <Text style={[styles.lessonScore, { color: item.score >= 80 ? '#4CAF50' : item.score >= 60 ? '#FF9800' : '#F44336' }]}>
           Score: {item.score}%
@@ -138,8 +139,8 @@ const AchievementCard = ({ achievement, onPress }) => {
         <Text style={styles.achievementIcon}>{achievement.icon}</Text>
       </View>
       <View style={styles.achievementInfo}>
-        <Text style={styles.achievementTitle}>{achievement.name}</Text>
-        <Text style={styles.achievementDesc}>{achievement.description}</Text>
+        <Text style={styles.achievementTitle}>{toText(achievement?.name)}</Text>
+        <Text style={styles.achievementDesc}>{toText(achievement?.description)}</Text>
         {isUnlocked ? (
           <View style={styles.achievementUnlockedBadge}>
             <MaterialIcons name="check-circle" size={14} color="#4CAF50" />
@@ -265,7 +266,7 @@ export default function ProgressScreen({ navigation }) {
   const LessonProgressItem = ({ item }) => (
     <View style={styles.lessonItem}>
       <View style={styles.lessonInfo}>
-        <Text style={[styles.lessonName, { color: theme.text }]}>{item.lessonTitle}</Text>
+        <Text style={[styles.lessonName, { color: theme.text }]}>{toText(item?.lessonTitle)}</Text>
         <View style={styles.lessonMeta}>
           <Text style={[styles.lessonScore, { color: item.score >= 80 ? theme.success : item.score >= 60 ? theme.warning : theme.error }]}>
             Score: {item.score}%
@@ -307,8 +308,8 @@ export default function ProgressScreen({ navigation }) {
           <Text style={styles.achievementIcon}>{achievement.icon}</Text>
         </View>
         <View style={styles.achievementInfo}>
-          <Text style={[styles.achievementTitle, { color: theme.text }]}>{achievement.name}</Text>
-          <Text style={[styles.achievementDesc, { color: theme.subText }]}>{achievement.description}</Text>
+          <Text style={[styles.achievementTitle, { color: theme.text }]}>{toText(achievement?.name)}</Text>
+          <Text style={[styles.achievementDesc, { color: theme.subText }]}>{toText(achievement?.description)}</Text>
           {isUnlocked ? (
             <View style={styles.achievementUnlockedBadge}>
               <MaterialIcons name="check-circle" size={14} color={theme.success} />
@@ -808,8 +809,8 @@ const handleExportData = async () => {
                   <Text style={styles.modalAchievementEmoji}>{selectedAchievement.icon}</Text>
                 </View>
 
-                <Text style={[styles.modalAchievementTitle, { color: theme.text }]}>{selectedAchievement.name}</Text>
-                <Text style={[styles.modalAchievementDesc, { color: theme.subText }]}>{selectedAchievement.description}</Text>
+                <Text style={[styles.modalAchievementTitle, { color: theme.text }]}>{toText(selectedAchievement?.name)}</Text>
+                <Text style={[styles.modalAchievementDesc, { color: theme.subText }]}>{toText(selectedAchievement?.description)}</Text>
 
                 {selectedAchievement.dateEarned ? (
                   <View style={styles.modalUnlocked}>
@@ -893,7 +894,7 @@ const handleExportData = async () => {
                   {progress.recommendations.map((rec, index) => (
                     <View key={index} style={styles.recommendationItem}>
                       <MaterialIcons name="lightbulb" size={20} color={theme.warning} />
-                      <Text style={[styles.recommendationText, { color: theme.subText }]}>{rec.reason}</Text>
+                      <Text style={[styles.recommendationText, { color: theme.subText }]}>{toText(rec?.reason)}</Text>
                     </View>
                   ))}
                 </View>

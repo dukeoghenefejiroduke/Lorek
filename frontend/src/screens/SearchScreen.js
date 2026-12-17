@@ -24,6 +24,7 @@ import haptics from "../utils/haptics";
 import { LanguageContext } from '../context/LanguageContext';
 
 import { searchAPI } from '../services/api';
+import { toText } from '../utils/localizedText';
 
 const { width } = Dimensions.get('window');
 
@@ -135,8 +136,8 @@ const LessonResultItem = ({ item, onPress, theme }) => (
       <Text style={styles.resultIconText}>📚</Text>
     </View>
     <View style={styles.resultContent}>
-      <Text style={[styles.resultTitle, { color: theme.text }]}>{item?.title?.english || item?.title || ''}</Text>
-      <Text style={[styles.resultSubtitle, { color: theme.subText }]}>{item.description?.english?.substring(0, 60)}...</Text>
+      <Text style={[styles.resultTitle, { color: theme.text }]}>{toText(item?.title)}</Text>
+      <Text style={[styles.resultSubtitle, { color: theme.subText }]}>{toText(item?.description).substring(0, 60)}...</Text>
       <View style={styles.resultTags}>
         <View style={[styles.resultTag, { backgroundColor: theme.background }]}>
           <Text style={[styles.resultTagText, { color: theme.subText }]}>{item.level}</Text>

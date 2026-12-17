@@ -10,6 +10,7 @@ import {
 import { MaterialIcons as Icon } from '@expo/vector-icons';
 import ProgressBar from './ProgressBar';
 import { useExerciseEngine } from '../context/ExerciseEngineContext';
+import { toText, toOptionLabel, isOptionCorrect } from '../utils/localizedText';
 
 const { width } = Dimensions.get('window');
 
@@ -55,7 +56,9 @@ export default function Quiz({
     ]).start();
 
     setTimeout(() => {
-      evaluateAnswer(answer === currentExercise.correctAnswer, answer === currentExercise.correctAnswer ? 'Correct!' : `Incorrect. Correct: ${currentExercise.correctAnswer}`);
+      const correct = answer ? isOptionCorrect(answer, currentExercise.correctAnswer) : false;
+      const correctLabel = toText(currentExercise.correctAnswer, 'N/A');
+      evaluateAnswer(correct, correct ? 'Correct!' : `Incorrect. Correct: ${correctLabel}`);
       
       // Notify parent/context if needed
       setSelectedAnswer(null);
@@ -68,10 +71,12 @@ export default function Quiz({
 
   const getButtonStyle = (option) => {
     if (!answered) return [styles.optionButton];
+    const isCorrect = isOptionCorrect(option, currentExercise.correctAnswer);
+    const isSelected = selectedAnswer === option || toOptionLabel(selectedAnswer) === toOptionLabel(option);
     return [
       styles.optionButton,
-      option === currentExercise.correctAnswer ? styles.correctButton : 
-      (option === selectedAnswer && option !== currentExercise.correctAnswer ? styles.wrongButton : {})
+      isCorrect ? styles.correctButton : 
+      (isSelected && !isCorrect ? styles.wrongButton : {})
     ];
   };
 
@@ -82,25 +87,25 @@ export default function Quiz({
       </View>
 
       <Animated.View style={[styles.questionContainer, { transform: [{ scale: pulseAnim }] }]}>
-        <Text style={styles.question}>{currentExercise.question}</Text>
+        <Text style={styles.question}>{toText(currentExercise.question)}</Text>
       </Animated.View>
 
       <View style={styles.optionsContainer}>
-        {currentExercise.options.map((option, index) => (
+        {(currentExercise.options || []).map((option, index) => (
           <TouchableOpacity
             key={index}
             style={getButtonStyle(option)}
             onPress={() => handleAnswer(option)}
             disabled={answered}
           >
-            <Text style={styles.optionText}>{option}</Text>
+            <Text style={styles.optionText}>{toOptionLabel(option)}</Text>
           </TouchableOpacity>
         ))}
       </View>
 
       {evaluation && (
         <View style={styles.feedback}>
-          <Text style={styles.feedbackText}>{evaluation.feedback}</Text>
+          <Text style={styles.feedbackText}>{toText(evaluation.feedback)}</Text>
         </View>
       )}
     </View>

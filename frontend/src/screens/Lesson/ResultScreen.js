@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, SafeAreaView } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialIcons } from '@expo/vector-icons';
+import { toText } from '../../utils/localizedText';
 
 const ResultScreen = ({ route, navigation }) => {
   const { score, rewards, statistics, feedback, mistakes = [], nextLesson = null } = route?.params || {};
@@ -22,7 +23,7 @@ const ResultScreen = ({ route, navigation }) => {
         </View>
 
         <View style={styles.feedbackContainer}>
-          {(feedback || []).map((f, i) => <Text key={i} style={styles.feedbackText}>• {f}</Text>)}
+          {(feedback || []).map((f, i) => <Text key={i} style={styles.feedbackText}>• {toText(f)}</Text>)}
         </View>
 
         {mistakes && mistakes.length > 0 && (

@@ -2,6 +2,7 @@ import React, { useContext } from 'react';
 import { View, Text, FlatList, StyleSheet, TouchableOpacity, StatusBar } from 'react-native';
 import { ThemeContext } from '../../context/ThemeContext';
 import ScreenHeader from '../../components/ScreenHeader';
+import { toText } from '../../utils/localizedText';
 
 const ReviewScreen = ({ navigation, route }) => {
   const { mistakes } = route?.params || { mistakes: [] };
@@ -9,9 +10,9 @@ const ReviewScreen = ({ navigation, route }) => {
 
   const renderMistakeItem = ({ item }) => (
     <View style={[styles.mistakeCard, { backgroundColor: theme.card }]}>
-      <Text style={[styles.question, { color: theme.text }]}>{item.question}</Text>
-      <Text style={[styles.correctAnswer, { color: theme.success }]}>Correct: {item.correctAnswer}</Text>
-      <Text style={[styles.explanation, { color: theme.subText }]}>{item.explanation}</Text>
+      <Text style={[styles.question, { color: theme.text }]}>{toText(item?.question)}</Text>
+      <Text style={[styles.correctAnswer, { color: theme.success }]}>Correct: {toText(item?.correctAnswer, 'N/A')}</Text>
+      <Text style={[styles.explanation, { color: theme.subText }]}>{toText(item?.explanation)}</Text>
     </View>
   );
 

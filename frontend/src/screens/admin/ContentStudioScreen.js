@@ -3,6 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator
 import { adminAPI, contentAPI } from '../../services/api';
 import { ThemeContext } from '../../context/ThemeContext';
 import { MaterialIcons } from '@expo/vector-icons';
+import { toText } from '../../utils/localizedText';
 
 export default function ContentStudioScreen() {
     const { theme } = useContext(ThemeContext) || {};
@@ -38,12 +39,12 @@ export default function ContentStudioScreen() {
                     <View key={course._id} style={[styles.courseItem, { backgroundColor: theme.card, borderColor: theme.border }]}>
                         <View style={styles.courseHeader}>
                             <MaterialIcons name="school" size={20} color="#4CAF50" />
-                            <Text style={[styles.courseTitle, { color: theme.text }]}>{course.title?.english || course.title}</Text>
+                            <Text style={[styles.courseTitle, { color: theme.text }]}>{toText(course?.title)}</Text>
                         </View>
                         {course.sections?.map(section => (
                             <View key={section._id} style={[styles.sectionItem, { borderColor: theme.border }]}>
                                 <MaterialIcons name="folder" size={16} color="#2196F3" />
-                                <Text style={[styles.sectionText, { color: theme.subText }]}>{section.title?.english || section.title}</Text>
+                                <Text style={[styles.sectionText, { color: theme.subText }]}>{toText(section?.title)}</Text>
                             </View>
                         ))}
                     </View>

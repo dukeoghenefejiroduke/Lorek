@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
+import { toText } from '../../utils/localizedText';
 
 const Translation = ({ exercise, onSubmit, disabled }) => {
   const [input, setInput] = useState('');
 
   return (
     <View style={styles.container}>
-      <Text style={styles.question}>Translate: {exercise.question?.izon || exercise.question?.english}</Text>
+      <Text style={styles.question}>Translate: {toText(exercise?.question)}</Text>
       <TextInput
         style={styles.input}
         placeholder="Type your answer here..."

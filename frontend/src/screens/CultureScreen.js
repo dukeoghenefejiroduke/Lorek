@@ -30,6 +30,7 @@ import LanguageSwitcher from '../components/LanguageSwitcher';
 import KeyboardAvoidingWrapper from '../components/KeyboardAvoidingWrapper';
 
 import { cultureAPI } from '../services/api';
+import { toText } from '../utils/localizedText';
 
 const { width } = Dimensions.get('window');
 
@@ -247,7 +248,7 @@ export default function CultureScreen({ navigation }) {
       >
         <Text style={styles.categoryEmoji}>{category.icon || '📚'}</Text>
         <Text style={[styles.categoryName, { color: isActive ? '#fff' : theme.text }]}>
-          {category.name || category.displayName?.english}
+          {toText(category?.name || category?.displayName)}
         </Text>
       </TouchableOpacity>
     );
@@ -263,9 +264,9 @@ export default function CultureScreen({ navigation }) {
         <Image source={{ uri: item.image.url }} style={styles.contentImage} />
       )}
       <View style={styles.contentInfo}>
-        <Text style={[styles.contentTitle, { color: theme.text }]}>{item.title}</Text>
+        <Text style={[styles.contentTitle, { color: theme.text }]}>{toText(item?.title)}</Text>
         <Text style={[styles.contentDescription, { color: theme.subText }]} numberOfLines={2}>
-          {item.description}
+          {toText(item?.description)}
         </Text>
         <View style={styles.contentFooter}>
           <MaterialIcons name="arrow-forward" size={16} color={theme.primary} />
@@ -280,9 +281,9 @@ export default function CultureScreen({ navigation }) {
       style={[styles.proverbCard, { backgroundColor: theme.card, borderLeftColor: theme.accent }]}
       onPress={() => handleItemPress(proverb)}
     >
-      <Text style={[styles.proverbText, { color: theme.text }]}>"{proverb.izon}"</Text>
-      <Text style={[styles.proverbTranslation, { color: theme.subText }]}>{proverb.english}</Text>
-      <Text style={[styles.proverbMeaning, { color: theme.success }]}>{proverb.meaning}</Text>
+      <Text style={[styles.proverbText, { color: theme.text }]}>"{toText(proverb?.izon)}"</Text>
+      <Text style={[styles.proverbTranslation, { color: theme.subText }]}>{toText(proverb?.english)}</Text>
+      <Text style={[styles.proverbMeaning, { color: theme.success }]}>{toText(proverb?.meaning)}</Text>
     </TouchableOpacity>
   );
 
@@ -387,7 +388,7 @@ export default function CultureScreen({ navigation }) {
           <View style={[styles.modalContent, { backgroundColor: theme.card }]}>
             <LinearGradient colors={theme.headerGradient} style={styles.modalHeader}>
               <Text style={styles.modalTitle} numberOfLines={1}>
-                {selectedItem?.title || selectedItem?.izon || 'Details'}
+                {toText(selectedItem?.title || selectedItem?.izon, 'Details')}
               </Text>
               <TouchableOpacity onPress={() => setModalVisible(false)}>
                 <Ionicons name="close" size={24} color="#fff" />
@@ -401,13 +402,13 @@ export default function CultureScreen({ navigation }) {
 
               {selectedItem?.izon && (
                 <View style={[styles.modalProverbContainer, { backgroundColor: isDarkMode ? `${theme.success}20` : '#e8f5e9' }]}>
-                  <Text style={[styles.modalProverbText, { color: isDarkMode ? theme.success : '#1a4c2e' }]}>"{selectedItem.izon}"</Text>
-                  <Text style={[styles.modalTranslationText, { color: theme.subText }]}>{selectedItem.english}</Text>
+                  <Text style={[styles.modalProverbText, { color: isDarkMode ? theme.success : '#1a4c2e' }]}>"{toText(selectedItem.izon)}"</Text>
+                  <Text style={[styles.modalTranslationText, { color: theme.subText }]}>{toText(selectedItem.english)}</Text>
                 </View>
               )}
 
               <Text style={[styles.modalDescription, { color: theme.text }]}>
-                {selectedItem?.details || selectedItem?.description || selectedItem?.meaning}
+                {toText(selectedItem?.details || selectedItem?.description || selectedItem?.meaning)}
               </Text>
 
               {selectedItem?.ingredients && selectedItem.ingredients.length > 0 && (

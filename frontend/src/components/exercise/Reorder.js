@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { toText, toOptionLabel } from '../../utils/localizedText';
 
 const Reorder = ({ exercise, onSubmit, disabled }) => {
   const [selectedWords, setSelectedWords] = useState([]);
-  const [availableWords, setAvailableWords] = useState(exercise.options || []);
+  const [availableWords, setAvailableWords] = useState(exercise?.options || []);
 
   const handleWordPress = (word) => {
     if (disabled) return;
@@ -23,12 +24,12 @@ const Reorder = ({ exercise, onSubmit, disabled }) => {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.question}>{exercise.question?.izon || exercise.question?.english}</Text>
+      <Text style={styles.question}>{toText(exercise?.question)}</Text>
       
       <View style={styles.selectedArea}>
         {selectedWords.map((word, idx) => (
           <TouchableOpacity key={idx} style={styles.wordChip} onPress={() => handleSelectedPress(word)}>
-            <Text style={styles.wordText}>{word}</Text>
+            <Text style={styles.wordText}>{toOptionLabel(word)}</Text>
           </TouchableOpacity>
         ))}
       </View>
@@ -36,7 +37,7 @@ const Reorder = ({ exercise, onSubmit, disabled }) => {
       <View style={styles.availableArea}>
         {availableWords.map((word, idx) => (
           <TouchableOpacity key={idx} style={styles.wordChip} onPress={() => handleWordPress(word)}>
-            <Text style={styles.wordText}>{word}</Text>
+            <Text style={styles.wordText}>{toOptionLabel(word)}</Text>
           </TouchableOpacity>
         ))}
       </View>

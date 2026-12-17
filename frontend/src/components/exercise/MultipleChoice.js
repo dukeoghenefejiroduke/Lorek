@@ -1,22 +1,23 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { toText, toOptionLabel } from '../../utils/localizedText';
 
 const MultipleChoice = ({ exercise, onSelect, selectedOption, disabled }) => {
   return (
     <View style={styles.container}>
-      <Text style={styles.question}>{exercise.question?.izon || exercise.question?.english}</Text>
+      <Text style={styles.question}>{toText(exercise?.question)}</Text>
       <View style={styles.options}>
-        {exercise.options?.map((opt, idx) => (
+        {exercise?.options?.map((opt, idx) => (
           <TouchableOpacity 
             key={idx} 
             style={[
               styles.optionButton, 
-              selectedOption === (opt.id || idx) && styles.selectedOption
+              selectedOption === (opt?.id ?? idx) && styles.selectedOption
             ]} 
-            onPress={() => onSelect(opt.id ?? idx)}
+            onPress={() => onSelect(opt?.id ?? idx)}
             disabled={disabled}
           >
-            <Text style={styles.optionText}>{opt.izon || opt.english}</Text>
+            <Text style={styles.optionText}>{toOptionLabel(opt)}</Text>
           </TouchableOpacity>
         ))}
       </View>

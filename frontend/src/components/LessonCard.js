@@ -4,6 +4,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { MaterialIcons as Icon } from '@expo/vector-icons';
 import ProgressBar from './ProgressBar';
 import { ThemeContext } from '../context/ThemeContext';
+import { toText } from '../utils/localizedText';
 
 export default function LessonCard({ lesson, onPress, progress = 0, status = 'available', compact = false }) {
   const { theme } = useContext(ThemeContext);
@@ -44,7 +45,7 @@ export default function LessonCard({ lesson, onPress, progress = 0, status = 'av
       <TouchableOpacity style={[styles.compactCard, { backgroundColor: theme.card }]} onPress={onPress}>
         <View style={styles.compactHeader}>
           <Text style={[styles.compactTitle, { color: theme.text }]} numberOfLines={1}>
-            {lesson.title?.english || lesson.title}
+            {toText(lesson?.title)}
           </Text>
           <View style={[styles.compactBadge, { backgroundColor: getLevelColor(lesson.level) }]}>
             <Text style={styles.compactBadgeText}>
@@ -64,7 +65,7 @@ export default function LessonCard({ lesson, onPress, progress = 0, status = 'av
       <View style={styles.header}>
         <View style={styles.titleContainer}>
           <Icon name={statusInfo.icon} size={24} color={statusInfo.color} style={{ marginRight: 8 }} />
-          <Text style={[styles.title, { color: theme.text }]}>{lesson.title?.english || lesson.title}</Text>
+          <Text style={[styles.title, { color: theme.text }]}>{toText(lesson?.title)}</Text>
           {lesson.isNew && (
             <View style={styles.newBadge}>
               <Text style={styles.newText}>NEW</Text>
@@ -79,7 +80,7 @@ export default function LessonCard({ lesson, onPress, progress = 0, status = 'av
       </View>
 
       <Text style={[styles.description, { color: theme.subText }]} numberOfLines={2}>
-        {lesson.description?.english || lesson.description}
+        {toText(lesson?.description)}
       </Text>
 
       <View style={styles.stats}>

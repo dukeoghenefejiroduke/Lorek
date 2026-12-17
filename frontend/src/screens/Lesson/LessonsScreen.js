@@ -29,6 +29,7 @@ import ScreenHeader from '../../components/ScreenHeader';
 import LanguageSwitcher from '../../components/LanguageSwitcher';
 import { handleGlobalError } from '../../utils/errorHandler';
 import LoadingOverlay from '../../components/LoadingOverlay';
+import { toText } from '../../utils/localizedText';
 
 const { width } = Dimensions.get('window');
 
@@ -239,7 +240,7 @@ const fetchLessons = async () => {
           activeOpacity={0.8}
         >
           <Text style={[styles.nodeLessonTitle, { color: theme.text || '#333' }]} numberOfLines={1}>
-            {item?.title?.english || item?.title || ''}
+            {toText(item?.title)}
           </Text>
           <View style={styles.nodeMetaRow}>
             <Text style={[styles.nodeMetaText, { color: theme.subText || '#666' }]}>
@@ -392,13 +393,13 @@ const fetchLessons = async () => {
                   </View>
                 </View>
 
-                <Text style={[styles.modalLessonTitle, { color: theme.text }]}>{selectedLesson?.title?.english || selectedLesson?.title || ''}</Text>
+                <Text style={[styles.modalLessonTitle, { color: theme.text }]}>{toText(selectedLesson?.title)}</Text>
                 
                 <View style={[styles.modalLevelBadge, { backgroundColor: `${theme.success}20` }]}>
-                  <Text style={[styles.modalLevelText, { color: theme.success }]}>{selectedLesson.level}</Text>
+                  <Text style={[styles.modalLevelText, { color: theme.success }]}>{toText(selectedLesson?.level)}</Text>
                 </View>
 
-                <Text style={[styles.modalDescription, { color: theme.subText }]}>{selectedLesson?.description?.english || selectedLesson?.description || ''}</Text>
+                <Text style={[styles.modalDescription, { color: theme.subText }]}>{toText(selectedLesson?.description)}</Text>
 
                 {/* Lesson Stats Grid */}
                 <View style={[styles.modalStatsGrid, { backgroundColor: theme.background }]}>
@@ -430,8 +431,8 @@ const fetchLessons = async () => {
                   <Text style={[styles.modalSectionTitle, { color: theme.text }]}>What you'll learn</Text>
                   {selectedLesson.vocabulary?.slice(0, 5).map((word, index) => (
                     <View key={index} style={[styles.wordItem, { borderBottomColor: theme.border }]}>
-                      <Text style={[styles.wordIzon, { color: theme.text }]}>{word.izon}</Text>
-                      <Text style={[styles.wordEnglish, { color: theme.subText }]}> - {word.english}</Text>
+                      <Text style={[styles.wordIzon, { color: theme.text }]}>{toText(word?.izon || word?.izonWord || word?.word)}</Text>
+                      <Text style={[styles.wordEnglish, { color: theme.subText }]}> - {toText(word?.english || word?.englishTranslation)}</Text>
                     </View>
                   ))}
                   {selectedLesson.vocabulary?.length > 5 && (
@@ -446,7 +447,7 @@ const fetchLessons = async () => {
                     {selectedLesson.prerequisites.map((pre, index) => (
                       <View key={index} style={styles.prerequisiteItem}>
                         <MaterialIcons name="check-circle" size={16} color={theme.success} />
-                        <Text style={[styles.prerequisiteText, { color: theme.subText }]}>{pre}</Text>
+                        <Text style={[styles.prerequisiteText, { color: theme.subText }]}>{toText(pre)}</Text>
                       </View>
                     ))}
                   </View>

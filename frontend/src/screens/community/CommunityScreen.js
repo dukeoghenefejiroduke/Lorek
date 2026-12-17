@@ -27,6 +27,7 @@ import { AuthContext } from '../../context/AuthContext';
 import { communityAPI } from '../../services/api';
 import { ThemeContext, lightTheme } from '../../context/ThemeContext';
 import { LanguageContext } from '../../context/LanguageContext';
+import { toText } from '../../utils/localizedText';
 
 const { width } = Dimensions.get('window');
 export default function CommunityScreen({ navigation }) {
@@ -542,7 +543,7 @@ const renderPost = ({ item }) => {
       {item.lesson && (
         <View style={[styles.postLessonBadge, { backgroundColor: theme.primary + '20' }]}>
           <MaterialIcons name="school" size={16} color={theme.primary} />
-          <Text style={[styles.postLessonText, { color: theme.primary }]}>Lesson: {item.lesson?.title?.english}</Text>
+          <Text style={[styles.postLessonText, { color: theme.primary }]}>Lesson: {toText(item.lesson?.title)}</Text>
         </View>
       )}
 
@@ -637,7 +638,7 @@ const renderPost = ({ item }) => {
     <Animated.View style={[styles.discussionCard, { backgroundColor: theme.card, opacity: fadeAnim }]}>
       <View style={styles.discussionHeader}>
         <FontAwesome5 name="comments" size={20} color={theme.primary} />
-        <Text style={[styles.discussionTitle, { color: theme.text }]}>{item.title}</Text>
+        <Text style={[styles.discussionTitle, { color: theme.text }]}>{toText(item?.title)}</Text>
       </View>
       <Text style={[styles.discussionPreview, { color: theme.subText }]} numberOfLines={2}>
         {item.content?.substring(0, 100)}...

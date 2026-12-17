@@ -32,6 +32,7 @@ import { useExerciseEngine } from '../context/ExerciseEngineContext';
 import ExerciseDispatcher from '../components/exercise/ExerciseDispatcher';
 import ScreenHeader from '../components/ScreenHeader';
 import LanguageSwitcher from '../components/LanguageSwitcher';
+import { toText, toOptionLabel, isOptionCorrect } from '../utils/localizedText';
 
 const { width } = Dimensions.get('window');
 
@@ -507,7 +508,7 @@ const loadPronunciationWords = async () => {
     haptics.impactLight();
     
     const currentQ = listeningQuestions[currentListeningQuestion];
-    const isCorrect = selectedAnswer === currentQ.correctAnswer;
+    const isCorrect = isOptionCorrect(selectedAnswer, currentQ.correctAnswer);
 
     if (isCorrect) {
       setListeningScore(prev => prev + 1);
@@ -670,12 +671,12 @@ const loadPronunciationWords = async () => {
               <View style={styles.questionIcon}>
                 <MaterialCommunityIcons name="hearing" size={40} color="#667eea" />
               </View>
-              <Text style={styles.questionText}>{currentQ.question}</Text>
+              <Text style={styles.questionText}>{toText(currentQ.question)}</Text>
               
               {currentQ.word && (
                 <View style={styles.wordHint}>
                   <Text style={styles.wordHintText}>
-                    Word: <Text style={styles.wordHighlight}>{currentQ.word}</Text>
+                    Word: <Text style={styles.wordHighlight}>{toText(currentQ.word)}</Text>
                   </Text>
                 </View>
               )}
@@ -684,7 +685,7 @@ const loadPronunciationWords = async () => {
                 <Text style={styles.audioLabel}>Listen to pronunciation:</Text>
                 <AudioPlayer 
                   audioUrl={currentQ.audioUrl}
-                  word={currentQ.word}
+                  word={toText(currentQ.word)}
                   showControls={true}
                   autoPlay={false}
                   onPlay={() => setIsPlayingAudio(true)}
@@ -694,14 +695,14 @@ const loadPronunciationWords = async () => {
 
               <View style={styles.hintBox}>
                 <Icon name="lightbulb-outline" size={18} color="#FF9800" />
-                <Text style={styles.hintText}>{currentQ.hint}</Text>
+                <Text style={styles.hintText}>{toText(currentQ.hint)}</Text>
               </View>
             </View>
 
             <View style={styles.optionsContainer}>
-              {currentQ.options.map((option, index) => {
+              {(currentQ.options || []).map((option, index) => {
                 const isSelected = selectedOption === index;
-                const isCorrect = option === currentQ.correctAnswer;
+                const isCorrect = isOptionCorrect(option, currentQ.correctAnswer);
                 let buttonStyle = styles.optionButton;
                 let textStyle = styles.optionText;
 
@@ -733,7 +734,7 @@ const loadPronunciationWords = async () => {
                       <View style={styles.optionIndex}>
                         <Text style={styles.optionIndexText}>{String.fromCharCode(65 + index)}</Text>
                       </View>
-                      <Text style={textStyle} numberOfLines={2}>{option}</Text>
+                      <Text style={textStyle} numberOfLines={2}>{toOptionLabel(option)}</Text>
                       {showFeedback && isCorrect && (
                         <Icon name="check-circle" size={24} color="#4CAF50" style={styles.feedbackIcon} />
                       )}
@@ -993,8 +994,8 @@ const loadPronunciationWords = async () => {
         <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container}>
           <View style={styles.pronunciationContent}>
             <View style={styles.wordCard}>
-              <Text style={styles.izonWord}>{currentWord.izonWord || currentWord.word}</Text>
-              <Text style={styles.englishWord}>{currentWord.englishTranslation || currentWord.english}</Text>
+              <Text style={styles.izonWord}>{toText(currentWord.izonWord || currentWord.word)}</Text>
+              <Text style={styles.englishWord}>{toText(currentWord.englishTranslation || currentWord.english)}</Text>
               {currentWord.phonetic && (
                 <Text style={styles.phoneticText}>/{currentWord.phonetic}/</Text>
               )}
@@ -1384,8 +1385,8 @@ const loadPronunciationWords = async () => {
                     <Icon name={achievement.icon} size={24} color={achievement.unlocked ? theme.accent : theme.subText} />
                   </View>
                   <View style={styles.achievementInfo}>
-                    <Text style={[styles.achievementTitle, { color: theme.text }]}>{achievement.title}</Text>
-                    <Text style={[styles.achievementDesc, { color: theme.subText }]}>{achievement.description}</Text>
+                    <Text style={[styles.achievementTitle, { color: theme.text }]}>{toText(achievement?.title)}</Text>
+                    <Text style={[styles.achievementDesc, { color: theme.subText }]}>{toText(achievement?.description)}</Text>
                   </View>
                   {achievement.unlocked && (
                     <Icon name="check-circle" size={20} color={theme.success} />

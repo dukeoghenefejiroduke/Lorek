@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
+import { toText } from '../../utils/localizedText';
 
 const FillBlank = ({ exercise, onSubmit, disabled }) => {
   const [input, setInput] = useState('');
-  const sentenceText = exercise.sentence || exercise.question?.izon || exercise.question?.english || '';
+  const sentenceText = toText(exercise?.sentence || exercise?.question);
 
   return (
     <View style={styles.container}>
