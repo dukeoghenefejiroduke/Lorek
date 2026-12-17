@@ -31,7 +31,7 @@ async function createAppServer() {
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type,Authorization,Accept,Accept-Language,X-Client-Version,X-Client-Platform,X-Client-Environment,Cache-Control,Pragma,Expires'
+      'Content-Type,Authorization,Accept,Accept-Language,Origin,X-Requested-With,X-API-Key,X-Request-ID,X-Refresh-Token,X-Client-Version,X-Client-Platform,X-Client-Environment,Cache-Control,Pragma,Expires'
     );
     if (req.method === 'OPTIONS') {
       res.status(204).end();
@@ -367,6 +367,7 @@ async function createAppServer() {
       title: { english: l.title, native: l.title },
       description: { english: l.introduction },
       level: l.unitIndex <= 2 ? 'beginner' : l.unitIndex <= 4 ? 'intermediate' : 'advanced',
+      status: 'published',
       category: l.category || 'basics',
       type: l.type || 'vocabulary',
       duration: l.estimatedMinutes,
@@ -421,7 +422,22 @@ async function createAppServer() {
   app.get(['/api/lessons', '/api/public/lessons', '/api/lessons/recommendations/list'], (req, res) => {
     const lang = getRequestedLang(req);
     const units = getCurriculum(lang);
-    const all = units.flatMap((u) => u.lessons).map(mapExpoLesson);
+    const unitId = typeof req.query.unitId === 'string' ? req.query.unitId : '';
+    const status = typeof req.query.status === 'string' ? req.query.status.toLowerCase() : '';
+    const limitNum = Number(req.query.limit || 0);
+
+    let all = units.flatMap((u) => u.lessons).map(mapExpoLesson);
+    if (status === 'draft') {
+      all = [];
+    } else if (unitId) {
+      const unitMatched = units.find((u) => u.id === unitId);
+      all = unitMatched
+        ? unitMatched.lessons.map(mapExpoLesson)
+        : all.filter((l) => l.unitId === unitId);
+    }
+    if (Number.isFinite(limitNum) && limitNum > 0) {
+      all = all.slice(0, limitNum);
+    }
     res.json({ success: true, data: all, lessons: all });
   });
 

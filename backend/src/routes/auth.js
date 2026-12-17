@@ -537,4 +537,91 @@ router.post('/google', [
   }
 });
 
+/**
+ * Get authenticated user's profile / validate token
+ * GET /api/auth/profile
+ */
+router.get('/profile', auth, async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user._id)
+      .select('-password -security.refreshToken -security.apiKeys.key');
+
+    if (!user) {
+      throw new AppError('User not found', 404);
+    }
+
+    const userData = typeof user.toPublicJSON === 'function' ? user.toPublicJSON() : user;
+
+    res.json({
+      success: true,
+      data: {
+        user: userData,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Update authenticated user's profile
+ * PUT /api/auth/profile
+ */
+router.put('/profile', auth, async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user._id)
+      .select('-password -security.refreshToken -security.apiKeys.key');
+
+    if (!user) {
+      throw new AppError('User not found', 404);
+    }
+
+    const { username, fullName, bio, location, preferences } = req.body || {};
+
+    if (username && username !== user.username) {
+      const existing = await User.findOne({ username });
+      if (existing) {
+        throw new AppError('Username already taken', 400);
+      }
+      user.username = username;
+    }
+
+    if (fullName !== undefined) {
+      if (!user.profile) user.profile = {};
+      user.profile.fullName = fullName;
+      user.profile.displayName = fullName || user.username;
+    }
+
+    if (bio !== undefined) {
+      if (!user.profile) user.profile = {};
+      user.profile.bio = bio;
+    }
+
+    if (location !== undefined) {
+      user.location = location;
+    }
+
+    if (preferences && typeof preferences === 'object') {
+      user.preferences = {
+        ...user.preferences,
+        ...preferences,
+      };
+    }
+
+    await user.save();
+
+    const userData = typeof user.toPublicJSON === 'function' ? user.toPublicJSON() : user;
+
+    res.json({
+      success: true,
+      data: {
+        user: userData,
+      },
+      message: 'Profile updated successfully',
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 module.exports = router;

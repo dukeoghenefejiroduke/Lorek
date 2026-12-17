@@ -123,11 +123,12 @@ const AdminScreen = ({ navigation }) => {
   const slideAnim = useRef(new Animated.Value(50)).current;
 
   useEffect(() => {
+    if (!user || user.role !== 'admin') return;
     loadDashboard();
     loadContentStats();
     loadRecentContent();
     startAnimations();
-  }, []);
+  }, [user]);
 
   const startAnimations = () => {
     Animated.parallel([

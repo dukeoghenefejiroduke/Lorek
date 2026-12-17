@@ -135,10 +135,27 @@ const corsOptions = {
     }
   },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key', 'X-Request-ID', 'X-Refresh-Token', 'Accept-Language', 'X-Client-Version', 'X-Client-Platform', 'X-Client-Environment'],
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization',
+    'Accept',
+    'Origin',
+    'X-Requested-With',
+    'X-API-Key',
+    'x-api-key',
+    'X-Request-ID',
+    'X-Refresh-Token',
+    'Accept-Language',
+    'X-Client-Version',
+    'X-Client-Platform',
+    'X-Client-Environment',
+    'Cache-Control',
+    'Pragma',
+    'Expires',
+  ],
   exposedHeaders: ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-Request-ID'],
   credentials: true,
-  optionsSuccessStatus: 200,
+  optionsSuccessStatus: 204,
   maxAge: 86400, // 24 hours
 };
 app.use(cors(corsOptions));

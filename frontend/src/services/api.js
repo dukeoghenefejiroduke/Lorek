@@ -398,7 +398,8 @@ api.getWithCache = async (url, params = {}, ttl = config.CACHE_TTL, headers = {}
 export const authAPI = {
   register: async (data) => {
     const response = await api.post('/auth/register', data);   
-    const { token, refreshToken, user } = response.data;
+    const payload = response.data?.data || response.data || {};
+    const { token, refreshToken, user } = payload;
     if (token) {
       await multiSet([
         ['token', token],
@@ -414,10 +415,11 @@ export const authAPI = {
   
   login: async (data) => {
     const response = await api.post('/auth/login', data);
-    const { token, refreshToken, user } = response.data;
+    const payload = response.data?.data || response.data || {};
+    const { token, refreshToken, user } = payload;
     if (token) {
       await multiSet([
-        ['token', response.data.token],
+        ['token', token],
         ['refreshToken', refreshToken],
         ['user', user]
       ]);
@@ -429,7 +431,8 @@ export const authAPI = {
   
   googleAuth: async (data) => {
     const response = await api.post('/auth/google', data);
-    const { token, refreshToken, user } = response.data;
+    const payload = response.data?.data || response.data || {};
+    const { token, refreshToken, user } = payload;
     if (token) {
       await multiSet([
         ['token', token],
@@ -578,7 +581,7 @@ export const lessonAPI = {
   getAll: async (params = { includeProgress: 'true' }) => 
     api.get('/lessons', { 
       params, 
-      headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache', 'Expires': '0', ...await getLanguageHeaders() } 
+      headers: await getLanguageHeaders() 
     }),
   getById: async (id) => api.get(`/lessons/${id}`, { headers: await getLanguageHeaders() }),
   complete: async (id, data) => api.post(`/lessons/${id}/complete`, data, { headers: await getLanguageHeaders() }),
