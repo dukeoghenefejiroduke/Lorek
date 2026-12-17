@@ -110,7 +110,7 @@ const TabButton = ({ title, isActive, onPress, theme }) => (
 // ============================================================================
 
 export default function TermsScreen({ navigation, route }) {
-  const { type = 'terms' } = route.params || {};
+  const { type = 'terms' } = route?.params || {};
   const [activeTab, setActiveTab] = useState(type);
   const [expandedSections, setExpandedSections] = useState({});
   const [lastUpdated, setLastUpdated] = useState('April 13, 2024');

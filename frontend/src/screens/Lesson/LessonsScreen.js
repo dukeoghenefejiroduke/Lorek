@@ -33,7 +33,7 @@ import LoadingOverlay from '../../components/LoadingOverlay';
 const { width } = Dimensions.get('window');
 
 const LessonsScreen = ({ navigation, route }) => {
-  const { unitId } = route.params || {};
+  const { unitId } = route?.params || {};
   const { activeLanguage } = useContext(LanguageContext);
   const [lessons, setLessons] = useState([]);
   const [filter, setFilter] = useState('all');

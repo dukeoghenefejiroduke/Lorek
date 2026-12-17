@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialIcons } from '@expo/vector-icons';
 
 const ResultScreen = ({ route, navigation }) => {
-  const { score, rewards, statistics, feedback, mistakes = [], nextLesson = null } = route.params || {};
+  const { score, rewards, statistics, feedback, mistakes = [], nextLesson = null } = route?.params || {};
 
   return (
     <SafeAreaView style={styles.container}>

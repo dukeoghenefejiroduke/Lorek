@@ -20,7 +20,7 @@ import { ThemeContext, lightTheme } from '../../context/ThemeContext';
 import { LanguageContext } from '../../context/LanguageContext';
 
 export default function VocabularyDetailScreen({ navigation, route }) {
-  const { wordId, word: initialWord } = route.params || {};
+  const { wordId, word: initialWord } = route?.params || {};
   const contextValue = useContext(ThemeContext) || {};
   const { theme, isDarkMode } = contextValue;
   const { activeLanguage } = useContext(LanguageContext);

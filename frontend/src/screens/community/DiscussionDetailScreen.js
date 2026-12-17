@@ -140,7 +140,7 @@ const ReplyItem = ({ reply, isLast, onLike, onReply, currentUser }) => {
 
 export default function DiscussionDetailScreen({ navigation, route }) {
   const { user } = useContext(AuthContext);
-  const { discussionId } = route.params;
+  const { discussionId } = route?.params || {};
 
   const [discussion, setDiscussion] = useState(null);
   const [replies, setReplies] = useState([]);

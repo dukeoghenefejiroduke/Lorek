@@ -66,7 +66,7 @@ export default function ChatDetailScreen({ navigation, route }) {
   const { user } = useContext(AuthContext);
   const contextValue = useContext(ThemeContext) || {};
   const { theme, isDarkMode } = contextValue;
-  const { conversationId, otherUser: initialOtherUser } = route.params;
+  const { conversationId, otherUser: initialOtherUser } = route?.params || {};
   
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');

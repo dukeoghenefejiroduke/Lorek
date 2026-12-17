@@ -23,7 +23,7 @@ import Reorder from '../../components/exercise/Reorder';
 const { width } = Dimensions.get('window');
 
 const LessonDetailScreen = ({ route, navigation }) => {
-  const { lessonId } = route.params;
+  const { lessonId } = route?.params || {};
   const { health, deduct } = React.useContext(HealthContext);
   const { loadExercise } = useExerciseEngine();
 

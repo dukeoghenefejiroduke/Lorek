@@ -407,7 +407,7 @@ function MainApp({ navigation }) {
       </LinearGradient>
 
       <SafeAreaView style={{ flex: 1 }}>
-        <ScreenComponent key={currentScreen} navigation={screenNavigation} />
+        <ScreenComponent key={currentScreen} navigation={screenNavigation} route={{ params: {} }} />
       </SafeAreaView>
 
       {/* Quick Actions Menu */}

@@ -146,6 +146,12 @@ async function createAppServer() {
     res.json({ success: true, data: { activeLanguage: code } });
   });
 
+  app.get('/api/languages/:code', (req, res) => {
+    const code = String(req.params.code || 'IZON').toUpperCase();
+    const found = LANGUAGES_META.find((l) => l.code === code) || LANGUAGES_META[0];
+    res.json({ success: true, data: found });
+  });
+
   // Auth endpoints
   app.post(['/api/auth/login', '/auth/login'], (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
@@ -327,39 +333,89 @@ async function createAppServer() {
     res.json({ lang, units: getCurriculum(lang) });
   });
 
-  const mapExpoLesson = (l: ReturnType<typeof getCurriculum>[number]['lessons'][number], idx: number) => ({
-    _id: l.id,
-    id: l.id,
-    unitId: `unit-${l.unitIndex}`,
-    unitTitle: l.unitTitle,
-    order: idx + 1,
-    title: { english: l.title, native: l.title },
-    description: { english: l.introduction },
-    level: l.unitIndex <= 2 ? 'beginner' : l.unitIndex <= 4 ? 'intermediate' : 'advanced',
-    category: l.category || 'basics',
-    type: l.type || 'vocabulary',
-    estimatedMinutes: l.estimatedMinutes,
-    rewards: { points: 25 },
-    isUnlocked: true,
-    progress: completedLessonsSet.has(l.id) ? 100 : 0,
-    userProgress: {
-      completed: completedLessonsSet.has(l.id),
-      score: completedLessonsSet.has(l.id) ? 100 : 0
-    },
-    content: {
-      introduction: { english: l.introduction },
-      vocabulary: l.vocabulary.map((v) => ({
-        word: v.word,
-        izon: v.word,
-        english: v.english,
-        pronunciation: v.howItSounds,
-        tip: v.soundTip
-      })),
-      grammarTips: l.grammarTips,
-      examples: l.examples,
-      culturalNotes: l.culturalNotes
-    },
-    exercises: l.exercises
+  const mapExpoLesson = (l: ReturnType<typeof getCurriculum>[number]['lessons'][number], idx: number) => {
+    const mappedVocab = l.vocabulary.map((v) => ({
+      word: v.word,
+      izon: v.word,
+      izonWord: v.word,
+      english: v.english,
+      englishTranslation: v.english,
+      pronunciation: v.howItSounds,
+      tip: v.soundTip
+    }));
+    const mappedExercises = l.exercises.map((ex, eIdx) => ({
+      ...ex,
+      type: ex.type === 'sentence-builder' || ex.type === 'dialogue' ? 'multiple-choice' : ex.type,
+      question: { english: ex.prompt, izon: ex.prompt },
+      options: ex.options
+        ? ex.options.map((o) => ({ ...o, izon: o.text, english: o.text }))
+        : ex.wordTiles
+          ? [
+              { id: `${ex.id}-a`, text: ex.correctAnswer || ex.wordTiles.join(' '), izon: ex.correctAnswer || ex.wordTiles.join(' '), english: ex.correctAnswer || ex.wordTiles.join(' '), isCorrect: true },
+              { id: `${ex.id}-b`, text: ex.wordTiles.slice().reverse().join(' '), izon: ex.wordTiles.slice().reverse().join(' '), english: ex.wordTiles.slice().reverse().join(' '), isCorrect: false }
+            ]
+          : undefined,
+      correctAnswer: ex.correctAnswer || `Practice ${eIdx + 1}`
+    }));
+
+    return {
+      _id: l.id,
+      id: l.id,
+      unitId: `unit-${l.unitIndex}`,
+      unitTitle: l.unitTitle,
+      order: idx + 1,
+      title: { english: l.title, native: l.title },
+      description: { english: l.introduction },
+      level: l.unitIndex <= 2 ? 'beginner' : l.unitIndex <= 4 ? 'intermediate' : 'advanced',
+      category: l.category || 'basics',
+      type: l.type || 'vocabulary',
+      duration: l.estimatedMinutes,
+      estimatedMinutes: l.estimatedMinutes,
+      points: 25,
+      rewards: { points: 25 },
+      vocabulary: mappedVocab,
+      isUnlocked: true,
+      progress: completedLessonsSet.has(l.id) ? 100 : 0,
+      userProgress: {
+        completed: completedLessonsSet.has(l.id),
+        score: completedLessonsSet.has(l.id) ? 100 : 0
+      },
+      content: {
+        introduction: { english: l.introduction },
+        vocabulary: mappedVocab,
+        grammar: l.grammarTips.map((g) => ({
+          title: { english: g.title },
+          explanation: { english: g.explanation }
+        })),
+        grammarTips: l.grammarTips,
+        examples: l.examples.map((ex) => ({
+          ...ex,
+          izon: ex.native
+        })),
+        culturalNotes: l.culturalNotes.map((note) =>
+          typeof note === 'string'
+            ? { title: { english: 'Cultural Note' }, content: { english: note } }
+            : note
+        )
+      },
+      exercises: mappedExercises
+    };
+  };
+
+  app.get('/api/content/hierarchy', (req, res) => {
+    const lang = getRequestedLang(req);
+    const units = getCurriculum(lang);
+    res.json({
+      success: true,
+      data: units.map((u, idx) => ({
+        _id: u.id,
+        id: u.id,
+        order: idx + 1,
+        title: { english: u.title },
+        description: { english: u.summary },
+        lessons: u.lessons.map(mapExpoLesson)
+      }))
+    });
   });
 
   app.get(['/api/lessons', '/api/public/lessons', '/api/lessons/recommendations/list'], (req, res) => {
@@ -367,6 +423,15 @@ async function createAppServer() {
     const units = getCurriculum(lang);
     const all = units.flatMap((u) => u.lessons).map(mapExpoLesson);
     res.json({ success: true, data: all, lessons: all });
+  });
+
+  app.get('/api/lessons/stats/overview', (_req, res) => {
+    res.json({ success: true, data: { total: 12, completed: completedLessonsSet.size } });
+  });
+
+  app.get('/api/lessons/:id/progress', (req, res) => {
+    const done = completedLessonsSet.has(String(req.params.id));
+    res.json({ success: true, data: { lessonId: req.params.id, completed: done, progress: done ? 100 : 0 } });
   });
 
   app.get(['/api/lessons/:id', '/api/public/lessons/:id'], (req, res) => {
@@ -387,7 +452,16 @@ async function createAppServer() {
     demoUser.points += 25;
     res.json({
       success: true,
-      data: { lessonId, completed: true, xpEarned: 25, totalXp: demoUser.xp }
+      data: {
+        lessonId,
+        completed: true,
+        xpEarned: 25,
+        totalXp: demoUser.xp,
+        rewards: { pointsEarned: 25, experienceEarned: 25 },
+        statistics: { score: Number(req.body?.score ?? 100), timeSpent: Number(req.body?.timeSpent ?? 60) },
+        feedback: ['Great progress building your vocabulary!'],
+        nextLesson: null
+      }
     });
   });
 
@@ -452,12 +526,58 @@ async function createAppServer() {
     const items = getVocabulary(lang, 'all', '').slice(0, 12);
     res.json({
       success: true,
-      data: items.map((item) => ({ ...item, _id: item.id, izonWord: item.word, pronunciation: item.howItSounds }))
+      data: items.map((item) => ({ ...item, _id: item.id, izonWord: item.word, englishTranslation: item.english, pronunciation: item.howItSounds }))
+    });
+  });
+
+  app.post(['/api/vocabulary/mastery/update', '/api/vocabulary/mastery/batch-update', '/api/vocabulary/add', '/api/vocabulary/bulk', '/api/vocabulary/:id/report'], (_req, res) => {
+    res.json({ success: true, message: 'Updated' });
+  });
+
+  app.get(['/api/vocabulary/category/:category', '/api/public/vocabulary/category/:category'], (req, res) => {
+    const lang = getRequestedLang(req);
+    const items = getVocabulary(lang, String(req.params.category || 'all'), '');
+    res.json({
+      success: true,
+      data: items.map((item) => ({ ...item, _id: item.id, izonWord: item.word, englishTranslation: item.english, pronunciation: item.howItSounds }))
+    });
+  });
+
+  app.get(['/api/public/categories', '/api/public/categories/:name'], (_req, res) => {
+    res.json({
+      success: true,
+      data: ['greetings', 'family', 'nature', 'food', 'numbers', 'verbs'].map((name) => ({ id: name, name }))
+    });
+  });
+
+  app.get('/api/vocabulary/:id', (req, res) => {
+    const lang = getRequestedLang(req);
+    const all = getVocabulary(lang, 'all', '');
+    const found = all.find((w) => w.id === req.params.id) || all[0];
+    if (!found) {
+      res.status(404).json({ success: false, message: 'Word not found' });
+      return;
+    }
+    res.json({
+      success: true,
+      data: { ...found, _id: found.id, izonWord: found.word, englishTranslation: found.english, pronunciation: found.howItSounds, isFavorite: favoriteVocabSet.has(found.id) }
     });
   });
 
   app.get(['/api/pronunciation-guide', '/api/public/pronunciation/guide'], (_req, res) => {
     res.json({ success: true, rules: PRONUNCIATION_RULES, data: PRONUNCIATION_RULES });
+  });
+
+  app.post(['/api/public/validate', '/api/pronunciation/:wordId/validate'], (_req, res) => {
+    res.json({ success: true, data: { score: 90, feedback: 'Clear pronunciation!' } });
+  });
+
+  app.get('/api/pronunciation/:wordId/tips', (_req, res) => {
+    res.json({ success: true, data: { tips: PRONUNCIATION_RULES.slice(0, 3) } });
+  });
+
+  app.get('/api/pronunciation/audio/:wordId', (_req, res) => {
+    res.status(204).end();
   });
 
   // Progress, Gamification & Leaderboard
@@ -518,6 +638,14 @@ async function createAppServer() {
 
   app.get('/api/progress/rank', (_req, res) => {
     res.json({ success: true, data: { rank: 1, xp: demoUser.xp } });
+  });
+
+  app.post(['/api/progress/achievements/check', '/api/progress/milestone', '/api/progress/rewards/:rewardId/claim', '/api/progress/reset'], (_req, res) => {
+    res.json({ success: true, data: { unlocked: [], milestones: [] } });
+  });
+
+  app.get(['/api/progress/yearly', '/api/progress/export'], (_req, res) => {
+    res.json({ success: true, data: [] });
   });
 
   app.get(['/api/leaderboard', '/api/progress/leaderboard', '/api/community/leaderboard'], (_req, res) => {
@@ -628,7 +756,7 @@ async function createAppServer() {
     res.json({ success: true, message: 'Message removed' });
   });
 
-  app.get(['/api/search/recent', '/api/search/trending'], (_req, res) => {
+  app.get(['/api/search/recent', '/api/search/trending', '/api/search/suggestions'], (_req, res) => {
     res.json({ success: true, data: [] });
   });
 
@@ -1099,6 +1227,64 @@ async function createAppServer() {
     res.json({ success: true, data: translationHistory.slice(0, 20) });
   });
 
+  app.post('/api/translator/translations', (req, res) => {
+    const item = { _id: `tr-${Date.now()}`, ...(req.body || {}), createdAt: new Date().toISOString() };
+    translationHistory.unshift(item);
+    res.json({ success: true, data: item });
+  });
+
+  app.get(['/api/translator/translations/favorites', '/api/translator/translations/offline-pack'], (_req, res) => {
+    res.json({ success: true, data: [] });
+  });
+
+  app.put('/api/translator/translations/:id/favorite', (_req, res) => {
+    res.json({ success: true, data: { isFavorite: true } });
+  });
+
+  app.delete(['/api/translator/translations/clear', '/api/translator/translations/:id'], (_req, res) => {
+    res.json({ success: true, message: 'Updated' });
+  });
+
+  app.post('/api/translator/detect', (_req, res) => {
+    res.json({ success: true, data: { language: 'EN' } });
+  });
+
+  app.post('/api/translator/translate/batch', (req, res) => {
+    const texts = Array.isArray(req.body?.texts) ? req.body.texts : [];
+    const to = String(req.body?.to || getRequestedLang(req));
+    res.json({
+      success: true,
+      data: texts.map((t: string) => translateText({ text: String(t), from: 'EN', to }))
+    });
+  });
+
+  app.post('/api/translator/converse', (req, res) => {
+    const message = String(req.body?.message || '').trim();
+    const lang = String(req.body?.language || getRequestedLang(req)).toUpperCase();
+    const reply = translateText({ text: message || 'hello', from: 'EN', to: lang.startsWith('OGB') ? 'OGBIA' : 'IZON' });
+    res.json({
+      success: true,
+      data: {
+        userMessage: {
+          id: `u-${Date.now()}`,
+          sender: 'user',
+          text: message,
+          translation: reply.translated,
+          timestamp: new Date().toISOString(),
+          status: 'delivered'
+        },
+        botMessage: {
+          id: `b-${Date.now() + 1}`,
+          sender: 'bot',
+          text: reply.translated || 'E duba emi!',
+          translation: message ? `Practice response for "${message}" (${reply.howItSounds})` : 'I am fine! Let us keep practicing.',
+          timestamp: new Date().toISOString(),
+          status: 'delivered'
+        }
+      }
+    });
+  });
+
   app.get(['/api/culture', '/api/culture/', '/api/culture/proverbs'], (req, res) => {
     const lang = typeof req.query.lang === 'string' ? req.query.lang : 'ALL';
     const culture = getCultureData(lang);
@@ -1191,6 +1377,18 @@ async function createAppServer() {
     res.json({ success: true, data: { totalProverbs: 48, learnedProverbs: 12, favoriteProverbs: 5 } });
   });
 
+  app.get(['/api/culture/proverbs/category/:category', '/api/culture/proverbs/search'], (req, res) => {
+    const lang = typeof req.query.lang === 'string' ? req.query.lang : 'ALL';
+    const culture = getCultureData(lang);
+    res.json({ success: true, data: culture.proverbs });
+  });
+
+  app.get('/api/culture/proverbs/:id', (req, res) => {
+    const culture = getCultureData('ALL');
+    const found = culture.proverbs.find((p) => p.id === req.params.id) || culture.proverbs[0];
+    res.json({ success: true, data: found });
+  });
+
   app.get('/api/culture/content/:id', (req, res) => {
     res.json({ success: true, data: { id: req.params.id, title: 'Cultural Heritage', body: 'Oral tradition and cultural roots of the Niger Delta.' } });
   });
@@ -1246,9 +1444,11 @@ async function createAppServer() {
   });
   app.use('/app/_expo', express.static(path.join(webAppDir, '_expo'), staticAssetOpts));
   app.use('/_expo', express.static(path.join(webAppDir, '_expo'), staticAssetOpts));
+  app.use(['/app/assets/node_modules', '/assets/node_modules'], express.static(path.join(webAppDir, 'vendor_assets'), staticAssetOpts));
   app.use('/app/assets', express.static(path.join(webAppDir, 'assets'), staticAssetOpts));
   app.use('/assets', express.static(path.join(webAppDir, 'assets'), staticAssetOpts));
-  app.use('/app', express.static(webAppDir, { index: false }));
+  app.use(['/app/assets/images', '/assets/images'], express.static(path.join(rootDir, 'frontend', 'assets', 'images'), staticAssetOpts));
+  app.use('/app', express.static(webAppDir, { index: false, redirect: false }));
 
   // 4. Original Expo Web App entry & client-side routes
   const expoRoutes = [

@@ -4,7 +4,7 @@ import { ThemeContext } from '../../context/ThemeContext';
 import ScreenHeader from '../../components/ScreenHeader';
 
 const ReviewScreen = ({ navigation, route }) => {
-  const { mistakes } = route.params || { mistakes: [] };
+  const { mistakes } = route?.params || { mistakes: [] };
   const { theme } = useContext(ThemeContext);
 
   const renderMistakeItem = ({ item }) => (

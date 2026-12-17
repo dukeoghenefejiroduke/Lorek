@@ -71,7 +71,7 @@ export default function UserProfileScreen({ navigation, route }) {
   const contextValue = useContext(ThemeContext) || {};
   const { theme } = contextValue;
   const { user: currentUser } = useContext(AuthContext);
-  const { userId } = route.params;
+  const { userId } = route?.params || {};
   
   const [profile, setProfile] = useState(null);
   const [stats, setStats] = useState(null);
