@@ -41,6 +41,11 @@ async function createAppServer() {
   });
 
   app.use(express.json());
+  app.use(express.urlencoded({ extended: true }));
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
 
   // Simple in-memory user & session state for the local preview app
   const demoUser = {
@@ -67,6 +72,10 @@ async function createAppServer() {
   const usersByEmail = new Map<string, typeof demoUser & { password?: string }>([
     [demoUser.email, { ...demoUser, password: 'password123' }]
   ]);
+  const sanitizeUser = (u: typeof demoUser & { password?: string }) => {
+    const { password: _pw, ...safe } = u;
+    return safe;
+  };
   const demoBadges = [
     { _id: 'b1', name: 'First Greeting', title: 'First Greeting', description: 'Learned your first greeting', icon: '🌿', tier: 'gold', unlocked: true, progress: 100 },
     { _id: 'b2', name: 'River Explorer', title: 'River Explorer', description: 'Started a regional language track', icon: '🛶', tier: 'silver', unlocked: true, progress: 100 },
@@ -138,16 +147,20 @@ async function createAppServer() {
   });
 
   // Auth endpoints
-  app.post('/api/auth/login', (req, res) => {
+  app.post(['/api/auth/login', '/auth/login'], (req, res) => {
     const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email) {
+      res.status(400).json({ success: false, message: 'Please provide an email address.' });
+      return;
+    }
     const existing = usersByEmail.get(email);
     const userObj = existing
-      ? { ...existing }
+      ? sanitizeUser(existing)
       : {
           ...demoUser,
           _id: `lorek-${Date.now()}`,
           id: `lorek-${Date.now()}`,
-          email: email || demoUser.email,
+          email,
           username: (email.split('@')[0] || 'Learner').replace(/[^a-zA-Z0-9_]/g, '') || 'Learner',
           name: (email.split('@')[0] || 'Learner')
         };
@@ -164,7 +177,7 @@ async function createAppServer() {
     });
   });
 
-  app.post('/api/auth/register', (req, res) => {
+  app.post(['/api/auth/register', '/auth/register'], (req, res) => {
     const email = String(req.body?.email || 'learner@lorek.app').trim().toLowerCase();
     const username = String(req.body?.username || req.body?.name || email.split('@')[0] || 'Learner').trim();
     const newUser = {
@@ -176,11 +189,12 @@ async function createAppServer() {
       email
     };
     usersByEmail.set(email, newUser);
+    const safeUser = sanitizeUser(newUser);
     const payload = {
       token: 'lorek-local-jwt-token',
       refreshToken: 'lorek-local-refresh-token',
       expiresIn: 604800,
-      user: newUser
+      user: safeUser
     };
     res.status(201).json({
       success: true,
@@ -190,7 +204,63 @@ async function createAppServer() {
     });
   });
 
-  app.post('/api/auth/refresh-token', (_req, res) => {
+  app.post(['/api/auth/google', '/auth/google'], (req, res) => {
+    const email = String(req.body?.email || demoUser.email).trim().toLowerCase();
+    const name = String(req.body?.name || email.split('@')[0] || demoUser.name).trim();
+    const userObj = {
+      ...demoUser,
+      _id: `lorek-google-${Date.now()}`,
+      id: `lorek-google-${Date.now()}`,
+      email,
+      username: name.replace(/[^a-zA-Z0-9_]/g, '') || 'Learner',
+      name
+    };
+    const payload = {
+      token: 'lorek-local-jwt-token',
+      refreshToken: 'lorek-local-refresh-token',
+      expiresIn: 604800,
+      user: userObj
+    };
+    res.json({ success: true, ...payload, data: payload });
+  });
+
+  app.get(['/api/auth/verify-referral/:code', '/auth/verify-referral/:code'], (req, res) => {
+    res.json({
+      success: true,
+      data: { valid: true, code: req.params.code },
+      referrer: { username: 'LorekCommunity', displayName: 'Lorek Community' }
+    });
+  });
+
+  app.post(['/api/auth/forgot-password', '/auth/forgot-password'], (_req, res) => {
+    res.json({ success: true, message: 'Password reset instructions have been sent.' });
+  });
+
+  app.post(['/api/auth/reset-password', '/auth/reset-password'], (_req, res) => {
+    res.json({ success: true, message: 'Password has been reset successfully.' });
+  });
+
+  app.post(['/api/auth/verify-email', '/auth/verify-email'], (_req, res) => {
+    res.json({ success: true, message: 'Email verified successfully.' });
+  });
+
+  app.post(['/api/auth/change-password', '/auth/change-password'], (_req, res) => {
+    res.json({ success: true, message: 'Password updated successfully.' });
+  });
+
+  app.post(['/api/auth/generate-api-key', '/auth/generate-api-key'], (_req, res) => {
+    res.json({ success: true, data: { id: `key-${Date.now()}`, key: 'lorek-local-api-key', name: 'Local Key' } });
+  });
+
+  app.get(['/api/auth/api-keys', '/auth/api-keys'], (_req, res) => {
+    res.json({ success: true, data: [] });
+  });
+
+  app.delete(['/api/auth/api-keys/:keyId', '/auth/api-keys/:keyId'], (_req, res) => {
+    res.json({ success: true, message: 'API key revoked.' });
+  });
+
+  app.post(['/api/auth/refresh-token', '/auth/refresh-token'], (_req, res) => {
     res.json({
       success: true,
       token: 'lorek-local-jwt-token',
@@ -198,15 +268,15 @@ async function createAppServer() {
     });
   });
 
-  app.post('/api/auth/logout', (_req, res) => {
+  app.post(['/api/auth/logout', '/auth/logout'], (_req, res) => {
     res.json({ success: true });
   });
 
-  app.get(['/api/auth/profile', '/api/user/me', '/api/user/profile', '/api/user/profile/:userId'], (_req, res) => {
+  app.get(['/api/auth/profile', '/auth/profile', '/api/user/me', '/api/user/profile', '/api/user/profile/:userId'], (_req, res) => {
     res.json({ success: true, data: { user: demoUser, ...demoUser } });
   });
 
-  app.put(['/api/auth/profile', '/api/user/profile'], (req, res) => {
+  app.put(['/api/auth/profile', '/auth/profile', '/api/user/profile'], (req, res) => {
     Object.assign(demoUser, req.body || {});
     res.json({ success: true, data: { user: demoUser, ...demoUser } });
   });
