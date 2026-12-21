@@ -6,15 +6,16 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
-  Alert,
 } from 'react-native';
 import { Audio } from 'expo-av';
 import { MaterialIcons as Icon } from '@expo/vector-icons';
-import { ThemeContext } from '../../context/ThemeContext';
+import { ThemeContext, lightTheme } from '../../context/ThemeContext';
 import { LanguageContext } from '../../context/LanguageContext';
 import SafeAreaContainer from '../../components/SafeAreaContainer';
 import ScreenHeader from '../../components/ScreenHeader';
-import api from '../../services/api';
+import PronunciationGuideModal from '../../components/PronunciationGuideModal';
+import { audioAPI } from '../../services/api';
+import { toText, normalizeDialect } from '../../utils/localizedText';
 
 const LANGUAGES = [
   { code: 'IZON', name: 'Izon (Ịjọ)' },
@@ -22,42 +23,65 @@ const LANGUAGES = [
   { code: 'EPIE', name: 'Epie-Atissa' },
 ];
 
-export default function SpeakerUploadScreen({ navigation }) {
-  const { theme } = useContext(ThemeContext) || {};
-  const { activeLanguage, setActiveLanguage } = useContext(LanguageContext);
-  
-  const [selectedLang, setSelectedLang] = useState(activeLanguage?.code || 'IZON');
+const DIALECT_OPTIONS = {
+  IZON: ['Kolokuma', 'Mein', 'Tarakiri'],
+  OGBIA: ['Kolo', 'Oloibiri', 'Anyibul'],
+  EPIE: ['Yenagoa'],
+};
+
+export default function SpeakerUploadScreen({ navigation, route }) {
+  const params = route?.params || {};
+  const { theme = lightTheme } = useContext(ThemeContext) || {};
+  const { activeLanguage } = useContext(LanguageContext) || {};
+
+  const initialLang = String(params.lang || activeLanguage?.code || 'IZON').toUpperCase();
+  const [selectedLang, setSelectedLang] = useState(
+    LANGUAGES.some((l) => l.code === initialLang) ? initialLang : 'IZON'
+  );
+  const [selectedDialect, setSelectedDialect] = useState(normalizeDialect(params.dialect) || '');
   const [words, setWords] = useState([]);
+  const [coverage, setCoverage] = useState(null);
   const [loading, setLoading] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
 
-  // Recording state
   const [recording, setRecording] = useState(null);
   const [isRecording, setIsRecording] = useState(false);
   const [recordedUri, setRecordedUri] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [guideVisible, setGuideVisible] = useState(false);
 
   useEffect(() => {
-    fetchUnrecordedWords(selectedLang);
+    fetchPriorityItems(selectedLang);
   }, [selectedLang]);
 
-  const fetchUnrecordedWords = async (langCode) => {
+  const fetchPriorityItems = async (langCode) => {
     try {
       setLoading(true);
       setRecordedUri(null);
-      // Fetch vocabulary where completeness.pronunciation is false or audio is missing
-      const response = await api.get('/vocabulary', {
-        params: { lang: langCode, limit: 50 }
-      });
-      const allWords = response.data?.data || response.data || [];
-      // Filter words where pronunciation is not complete/verified
-      const unrecorded = allWords.filter(w => !w.completeness?.pronunciation || !w.pronunciation?.audio?.url);
-      setWords(unrecorded.length > 0 ? unrecorded : allWords);
+      setErrorMsg('');
+      const res = await audioAPI.getCoverage();
+      const data = res?.data?.data || res?.data || {};
+      setCoverage(data.summary?.[langCode] || { total: data.total || 0, recorded: data.recorded || 0, missing: data.missing || 0 });
+      let list = Array.isArray(data.items) ? data.items : [];
+      if (params.wordId || params.word) {
+        const pinned = {
+          id: params.wordId || `pin-${Date.now()}`,
+          word: params.word || 'Selected phrase',
+          english: params.english || '',
+          howItSounds: '',
+          dialect: normalizeDialect(params.dialect),
+          audioAvailable: false,
+          type: 'pinned',
+        };
+        list = [pinned, ...list.filter((item) => item.id !== pinned.id)];
+      }
+      const missingFirst = [...list].sort((a, b) => Number(a.audioAvailable) - Number(b.audioAvailable));
+      setWords(missingFirst);
       setCurrentIndex(0);
     } catch (error) {
-      console.error('Failed to fetch unrecorded words:', error);
-      Alert.alert('Error', 'Could not load words for recording.');
+      setErrorMsg(error?.message || 'Could not load priority words for recording.');
     } finally {
       setLoading(false);
     }
@@ -65,9 +89,11 @@ export default function SpeakerUploadScreen({ navigation }) {
 
   const startRecording = async () => {
     try {
+      setErrorMsg('');
+      setSuccessMsg('');
       const permission = await Audio.requestPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert('Permission Denied', 'Microphone permission is required to record audio.');
+        setErrorMsg('Microphone permission is required to record audio.');
         return;
       }
 
@@ -81,10 +107,8 @@ export default function SpeakerUploadScreen({ navigation }) {
       );
       setRecording(newRecording);
       setIsRecording(true);
-      setSuccessMsg('');
     } catch (err) {
-      console.error('Failed to start recording', err);
-      Alert.alert('Error', 'Failed to start recording.');
+      setErrorMsg(err?.message || 'Microphone unavailable on this browser/device.');
     }
   };
 
@@ -94,78 +118,77 @@ export default function SpeakerUploadScreen({ navigation }) {
       setIsRecording(false);
       await recording.stopAndUnloadAsync();
       const uri = recording.getURI();
-      setRecordedUri(uri);
+      setRecordedUri(uri || `recorded-${Date.now()}`);
       setRecording(null);
     } catch (err) {
-      console.error('Failed to stop recording', err);
+      setErrorMsg(err?.message || 'Could not stop recording cleanly.');
     }
   };
 
   const uploadRecording = async () => {
     if (!recordedUri || words.length === 0) return;
     const currentWord = words[currentIndex];
-
     try {
       setUploading(true);
       setSuccessMsg('');
+      setErrorMsg('');
 
-      const formData = new FormData();
-      formData.append('wordId', currentWord._id || currentWord.id);
-      formData.append('languageCode', selectedLang);
-      
-      const filename = recordedUri.split('/').pop() || 'recording.m4a';
-      formData.append('audio', {
-        uri: recordedUri,
-        type: 'audio/m4a',
-        name: filename,
+      const res = await audioAPI.uploadAudio({
+        wordId: currentWord.id || currentWord._id,
+        word: toText(currentWord.word || currentWord.izonWord),
+        english: toText(currentWord.english || currentWord.englishTranslation),
+        howItSounds: toText(currentWord.howItSounds || currentWord.pronunciation),
+        lang: selectedLang,
+        dialect: selectedDialect || normalizeDialect(currentWord.dialect) || undefined,
+        audioUrl: recordedUri.startsWith('http') || recordedUri.startsWith('data:audio/')
+          ? recordedUri
+          : undefined,
       });
 
-      const response = await api.post('/upload/audio', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
-      });
-
-      if (response.data?.success) {
-        setSuccessMsg('Audio uploaded successfully! Submitted for admin review.');
+      if (res?.data?.success) {
+        setSuccessMsg('Submitted to Content Studio for admin approval! It will go live once reviewed.');
         setRecordedUri(null);
-        // Move to next word after short delay
-        setTimeout(() => {
-          if (currentIndex < words.length - 1) {
-            setCurrentIndex(prev => prev + 1);
-          } else {
-            fetchUnrecordedWords(selectedLang);
-          }
-          setSuccessMsg('');
-        }, 1500);
       } else {
-        Alert.alert('Upload Failed', response.data?.error || 'Failed to upload audio.');
+        setErrorMsg(res?.data?.message || 'Upload failed. Please try again.');
       }
     } catch (error) {
-      console.error('Upload error:', error);
-      Alert.alert('Upload Error', error.response?.data?.error || error.message || 'Failed to upload audio.');
+      setErrorMsg(error?.message || 'Failed to submit recording.');
     } finally {
       setUploading(false);
     }
   };
 
   const currentWord = words[currentIndex];
+  const dialectChoices = DIALECT_OPTIONS[selectedLang] || [];
 
   return (
     <SafeAreaContainer>
-      <ScreenHeader title="Native Speaker Audio Studio" />
+      <ScreenHeader title="Speaker Audio Studio" onBackPress={() => navigation.goBack()} />
       <ScrollView contentContainerStyle={styles.container}>
-        {/* Language Selector */}
-        <Text style={styles.sectionTitle}>Select Language</Text>
+        {coverage ? (
+          <View style={styles.coverageBanner}>
+            <View style={styles.coverageTop}>
+              <Icon name="graphic-eq" size={20} color="#1B5E20" />
+              <Text style={styles.coverageTitle}>
+                {selectedLang} Priority Audio Coverage: {coverage.recorded}/{coverage.total} recorded
+              </Text>
+            </View>
+            <Text style={styles.coverageSub}>
+              {coverage.missing} items still need native speaker recordings. Uploads go to Content Studio for review &amp; dialect tagging before publishing.
+            </Text>
+          </View>
+        ) : null}
+
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Language</Text>
         <View style={styles.langRow}>
-          {LANGUAGES.map(lang => (
+          {LANGUAGES.map((lang) => (
             <TouchableOpacity
               key={lang.code}
-              style={[
-                styles.langButton,
-                selectedLang === lang.code && styles.langButtonActive
-              ]}
-              onPress={() => setSelectedLang(lang.code)}
+              style={[styles.langButton, selectedLang === lang.code && styles.langButtonActive]}
+              onPress={() => {
+                setSelectedLang(lang.code);
+                setSelectedDialect('');
+              }}
             >
               <Text style={[styles.langButtonText, selectedLang === lang.code && styles.langButtonTextActive]}>
                 {lang.name}
@@ -174,45 +197,85 @@ export default function SpeakerUploadScreen({ navigation }) {
           ))}
         </View>
 
+        {dialectChoices.length > 0 ? (
+          <>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Dialect (optional — leave blank if unsure)</Text>
+            <View style={styles.dialectRow}>
+              <TouchableOpacity
+                style={[styles.dialectChip, !selectedDialect && styles.dialectChipActive]}
+                onPress={() => setSelectedDialect('')}
+              >
+                <Text style={[styles.dialectChipText, !selectedDialect && styles.dialectChipTextActive]}>Not specified</Text>
+              </TouchableOpacity>
+              {dialectChoices.map((d) => (
+                <TouchableOpacity
+                  key={d}
+                  style={[styles.dialectChip, selectedDialect === d && styles.dialectChipActive]}
+                  onPress={() => setSelectedDialect(d)}
+                >
+                  <Text style={[styles.dialectChipText, selectedDialect === d && styles.dialectChipTextActive]}>{d}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </>
+        ) : null}
+
         {loading ? (
-          <ActivityIndicator size="large" color="#10B981" style={{ marginTop: 40 }} />
+          <ActivityIndicator size="large" color="#10B981" style={styles.loader} />
         ) : words.length === 0 ? (
           <View style={styles.centerBox}>
-            <Icon name="check-circle" size={64} color="#10B981" />
-            <Text style={styles.emptyText}>All words in {selectedLang} have verified audio recordings!</Text>
+            <Icon name="check-circle" size={56} color="#10B981" />
+            <Text style={styles.emptyText}>No items loaded for {selectedLang}.</Text>
           </View>
         ) : (
-          <View style={styles.card}>
-            <View style={styles.progressBadge}>
-              <Text style={styles.progressText}>Word {currentIndex + 1} of {words.length}</Text>
+          <View style={[styles.card, { backgroundColor: theme.card || '#fff' }]}>
+            <View style={styles.cardTopRow}>
+              <View style={styles.progressBadge}>
+                <Text style={styles.progressText}>
+                  Item {currentIndex + 1} of {words.length}
+                </Text>
+              </View>
+              <TouchableOpacity style={styles.guideBtn} onPress={() => setGuideVisible(true)}>
+                <Icon name="menu-book" size={14} color="#1B5E20" />
+                <Text style={styles.guideBtnText}>Pronunciation Guide</Text>
+              </TouchableOpacity>
             </View>
 
-            <Text style={styles.wordTitle}>{currentWord?.izonWord || currentWord?.word}</Text>
-            <Text style={styles.wordTranslation}>{currentWord?.englishTranslation || currentWord?.translation}</Text>
-            {currentWord?.category && (
-              <Text style={styles.wordCategory}>Category: {currentWord.category}</Text>
-            )}
+            <Text style={[styles.wordTitle, { color: theme.text || '#111827' }]}>
+              {toText(currentWord?.word || currentWord?.izonWord)}
+            </Text>
+            <Text style={[styles.wordTranslation, { color: theme.subText || '#4B5563' }]}>
+              {toText(currentWord?.english || currentWord?.englishTranslation)}
+            </Text>
+            {currentWord?.howItSounds ? (
+              <Text style={styles.soundGuide}>Say: “{toText(currentWord.howItSounds)}”</Text>
+            ) : null}
+            {normalizeDialect(currentWord?.dialect) ? (
+              <Text style={styles.wordMeta}>Dialect: {normalizeDialect(currentWord.dialect)}</Text>
+            ) : null}
+            <Text style={styles.statusText}>
+              Status: {currentWord?.audioAvailable ? 'Audio live' : 'Missing native audio'}
+            </Text>
 
-            {/* Recording Controls */}
             <View style={styles.recordContainer}>
               {isRecording ? (
                 <TouchableOpacity style={[styles.recordBtn, styles.stopBtn]} onPress={stopRecording}>
-                  <Icon name="stop" size={32} color="#fff" />
+                  <Icon name="stop" size={28} color="#fff" />
                   <Text style={styles.btnText}>Stop Recording</Text>
                 </TouchableOpacity>
               ) : (
                 <TouchableOpacity style={styles.recordBtn} onPress={startRecording}>
-                  <Icon name="mic" size={32} color="#fff" />
-                  <Text style={styles.btnText}>Record Pronunciation</Text>
+                  <Icon name="mic" size={28} color="#fff" />
+                  <Text style={styles.btnText}>{recordedUri ? 'Record Again' : 'Record Pronunciation'}</Text>
                 </TouchableOpacity>
               )}
             </View>
 
-            {recordedUri && !isRecording && (
+            {recordedUri && !isRecording ? (
               <View style={styles.previewBox}>
-                <Text style={styles.recordedLabel}>Recording ready!</Text>
+                <Text style={styles.recordedLabel}>Recording ready for moderation review.</Text>
                 <TouchableOpacity
-                  style={[styles.uploadBtn, uploading && { opacity: 0.7 }]}
+                  style={[styles.uploadBtn, uploading && styles.disabledBtn]}
                   onPress={uploadRecording}
                   disabled={uploading}
                 >
@@ -220,200 +283,99 @@ export default function SpeakerUploadScreen({ navigation }) {
                     <ActivityIndicator color="#fff" />
                   ) : (
                     <>
-                      <Icon name="cloud-upload" size={20} color="#fff" style={{ marginRight: 8 }} />
+                      <Icon name="cloud-upload" size={20} color="#fff" />
                       <Text style={styles.uploadBtnText}>Submit for Review</Text>
                     </>
                   )}
                 </TouchableOpacity>
               </View>
-            )}
-
-            {successMsg ? (
-              <Text style={styles.successText}>{successMsg}</Text>
             ) : null}
 
-            {/* Navigation between words */}
+            {successMsg ? <Text style={styles.successText}>{successMsg}</Text> : null}
+            {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+
             <View style={styles.navRow}>
               <TouchableOpacity
-                style={[styles.navButton, currentIndex === 0 && { opacity: 0.5 }]}
+                style={[styles.navButton, currentIndex === 0 && styles.disabledBtn]}
                 disabled={currentIndex === 0}
-                onPress={() => { setCurrentIndex(prev => prev - 1); setRecordedUri(null); }}
+                onPress={() => {
+                  setCurrentIndex((prev) => prev - 1);
+                  setRecordedUri(null);
+                  setSuccessMsg('');
+                }}
               >
-                <Icon name="chevron-left" size={24} color="#333" />
-                <Text>Previous</Text>
+                <Icon name="chevron-left" size={24} color={theme.text || '#333'} />
+                <Text style={{ color: theme.text || '#333' }}>Previous</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.navButton, currentIndex === words.length - 1 && { opacity: 0.5 }]}
+                style={[styles.navButton, currentIndex === words.length - 1 && styles.disabledBtn]}
                 disabled={currentIndex === words.length - 1}
-                onPress={() => { setCurrentIndex(prev => prev + 1); setRecordedUri(null); }}
+                onPress={() => {
+                  setCurrentIndex((prev) => prev + 1);
+                  setRecordedUri(null);
+                  setSuccessMsg('');
+                }}
               >
-                <Text>Next</Text>
-                <Icon name="chevron-right" size={24} color="#333" />
+                <Text style={{ color: theme.text || '#333' }}>Next</Text>
+                <Icon name="chevron-right" size={24} color={theme.text || '#333'} />
               </TouchableOpacity>
             </View>
           </View>
         )}
       </ScrollView>
+
+      <PronunciationGuideModal
+        visible={guideVisible}
+        onClose={() => setGuideVisible(false)}
+        highlightText={toText(currentWord?.word || '')}
+        language={selectedLang}
+      />
     </SafeAreaContainer>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: 16,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    marginBottom: 8,
-    color: '#333',
-  },
-  langRow: {
-    flexDirection: 'row',
-    marginBottom: 20,
-    gap: 8,
-  },
-  langButton: {
-    flex: 1,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    borderRadius: 8,
-    backgroundColor: '#f0f0f0',
-    alignItems: 'center',
-  },
-  langButtonActive: {
-    backgroundColor: '#10B981',
-  },
-  langButtonText: {
-    fontSize: 13,
-    color: '#333',
-    fontWeight: '600',
-  },
-  langButtonTextActive: {
-    color: '#fff',
-  },
-  centerBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 60,
-    padding: 20,
-  },
-  emptyText: {
-    fontSize: 16,
-    color: '#666',
-    textAlign: 'center',
-    marginTop: 12,
-  },
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  progressBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#E5E7EB',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    marginBottom: 12,
-  },
-  progressText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#4B5563',
-  },
-  wordTitle: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#111827',
-    marginBottom: 4,
-  },
-  wordTranslation: {
-    fontSize: 18,
-    color: '#4B5563',
-    marginBottom: 8,
-  },
-  wordCategory: {
-    fontSize: 14,
-    color: '#9CA3AF',
-    marginBottom: 24,
-  },
-  recordContainer: {
-    alignItems: 'center',
-    marginVertical: 20,
-  },
-  recordBtn: {
-    backgroundColor: '#10B981',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 28,
-    borderRadius: 30,
-    gap: 10,
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 5,
-  },
-  stopBtn: {
-    backgroundColor: '#EF4444',
-  },
-  btnText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  previewBox: {
-    alignItems: 'center',
-    marginTop: 10,
-    padding: 12,
-    backgroundColor: '#F9FAFB',
-    borderRadius: 8,
-  },
-  recordedLabel: {
-    fontSize: 14,
-    color: '#059669',
-    fontWeight: '600',
-    marginBottom: 8,
-  },
-  uploadBtn: {
-    backgroundColor: '#3B82F6',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 8,
-  },
-  uploadBtnText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: 'bold',
-  },
-  successText: {
-    marginTop: 12,
-    color: '#059669',
-    textAlign: 'center',
-    fontWeight: '600',
-  },
-  navRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 30,
-    borderTopWidth: 1,
-    borderTopColor: '#E5E7EB',
-    paddingTop: 16,
-  },
-  navButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
+  container: { padding: 16, paddingBottom: 40 },
+  coverageBanner: { backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#10B981', borderRadius: 12, padding: 12, marginBottom: 16 },
+  coverageTop: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
+  coverageTitle: { fontSize: 14, fontWeight: '700', color: '#065F46' },
+  coverageSub: { fontSize: 12, color: '#047857', lineHeight: 17 },
+  sectionTitle: { fontSize: 14, fontWeight: '700', marginBottom: 8 },
+  langRow: { flexDirection: 'row', marginBottom: 14, gap: 8 },
+  langButton: { flex: 1, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 10, backgroundColor: '#E5E7EB', alignItems: 'center' },
+  langButtonActive: { backgroundColor: '#1B5E20' },
+  langButtonText: { fontSize: 12, color: '#374151', fontWeight: '700' },
+  langButtonTextActive: { color: '#fff' },
+  dialectRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
+  dialectChip: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, backgroundColor: '#F3F4F6', borderWidth: 1, borderColor: '#D1D5DB' },
+  dialectChipActive: { backgroundColor: '#E8F5E9', borderColor: '#1B5E20' },
+  dialectChipText: { fontSize: 12, color: '#374151', fontWeight: '600' },
+  dialectChipTextActive: { color: '#1B5E20', fontWeight: '700' },
+  loader: { marginTop: 40 },
+  centerBox: { alignItems: 'center', justifyContent: 'center', marginTop: 40, padding: 20 },
+  emptyText: { fontSize: 15, color: '#666', textAlign: 'center', marginTop: 10 },
+  card: { borderRadius: 14, padding: 18, elevation: 3 },
+  cardTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 },
+  progressBadge: { backgroundColor: '#E5E7EB', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
+  progressText: { fontSize: 12, fontWeight: '700', color: '#374151' },
+  guideBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#E8F5E9', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
+  guideBtnText: { fontSize: 12, color: '#1B5E20', fontWeight: '700' },
+  wordTitle: { fontSize: 28, fontWeight: 'bold', marginBottom: 4 },
+  wordTranslation: { fontSize: 18, marginBottom: 6 },
+  soundGuide: { fontSize: 14, color: '#B45309', fontWeight: '600', marginBottom: 4 },
+  wordMeta: { fontSize: 13, color: '#1B5E20', fontWeight: '600', marginBottom: 2 },
+  statusText: { fontSize: 12, color: '#6B7280', marginBottom: 18 },
+  recordContainer: { alignItems: 'center', marginVertical: 14 },
+  recordBtn: { backgroundColor: '#1B5E20', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 14, paddingHorizontal: 24, borderRadius: 30, gap: 10 },
+  stopBtn: { backgroundColor: '#DC2626' },
+  btnText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  previewBox: { alignItems: 'center', marginTop: 10, padding: 14, backgroundColor: '#F0FDF4', borderRadius: 10, gap: 10 },
+  recordedLabel: { fontSize: 13, color: '#065F46', fontWeight: '600' },
+  uploadBtn: { backgroundColor: '#2563EB', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 11, paddingHorizontal: 20, borderRadius: 10 },
+  uploadBtnText: { color: '#fff', fontSize: 14, fontWeight: 'bold' },
+  disabledBtn: { opacity: 0.5 },
+  successText: { marginTop: 12, color: '#065F46', textAlign: 'center', fontWeight: '700', fontSize: 13 },
+  errorText: { marginTop: 10, color: '#B91C1C', textAlign: 'center', fontWeight: '600', fontSize: 13 },
+  navRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 22, borderTopWidth: 1, borderTopColor: '#E5E7EB', paddingTop: 14 },
+  navButton: { flexDirection: 'row', alignItems: 'center', gap: 4 },
 });

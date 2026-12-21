@@ -24,7 +24,8 @@ import haptics from "../utils/haptics";
 import { LanguageContext } from '../context/LanguageContext';
 
 import { searchAPI } from '../services/api';
-import { toText } from '../utils/localizedText';
+import { cacheVocabulary, searchOfflineVocabulary } from '../services/offlineCache';
+import { toText, normalizeDialect } from '../utils/localizedText';
 
 const { width } = Dimensions.get('window');
 
@@ -115,15 +116,24 @@ const VocabularyResultItem = ({ item, onPress, theme }) => (
       <Text style={styles.resultIconText}>📖</Text>
     </View>
     <View style={styles.resultContent}>
-      <Text style={[styles.resultTitle, { color: theme.text }]}>{item.izonWord}</Text>
-      <Text style={[styles.resultSubtitle, { color: theme.subText }]}>{item.englishTranslation}</Text>
+      <Text style={[styles.resultTitle, { color: theme.text }]}>{toText(item.izonWord || item.word)}</Text>
+      <Text style={[styles.resultSubtitle, { color: theme.subText }]}>{toText(item.englishTranslation || item.english)}</Text>
       <View style={styles.resultTags}>
-        <View style={[styles.resultTag, { backgroundColor: theme.background }]}>
-          <Text style={[styles.resultTagText, { color: theme.subText }]}>{item.category}</Text>
-        </View>
-        <View style={[styles.resultTag, { backgroundColor: theme.secondary + '20' }]}>
-          <Text style={[styles.resultTagText, { color: theme.secondary }]}>{item.difficulty}</Text>
-        </View>
+        {normalizeDialect(item.dialect) ? (
+          <View style={[styles.resultTag, { backgroundColor: '#E8F5E9' }]}>
+            <Text style={[styles.resultTagText, { color: '#1B5E20' }]}>{normalizeDialect(item.dialect)}</Text>
+          </View>
+        ) : null}
+        {item.category ? (
+          <View style={[styles.resultTag, { backgroundColor: theme.background }]}>
+            <Text style={[styles.resultTagText, { color: theme.subText }]}>{item.category}</Text>
+          </View>
+        ) : null}
+        {item.difficulty ? (
+          <View style={[styles.resultTag, { backgroundColor: theme.secondary + '20' }]}>
+            <Text style={[styles.resultTagText, { color: theme.secondary }]}>{item.difficulty}</Text>
+          </View>
+        ) : null}
       </View>
     </View>
     <MaterialIcons name="chevron-right" size={20} color={theme.subText} />
@@ -245,11 +255,16 @@ export default function SearchScreen({ navigation }) {
 
     try {
       const response = await searchAPI.global(query, searchType);
-      setResults(response.data.data);
+      const data = response.data?.data;
+      setResults(data);
+      const vocabList = Array.isArray(data) ? data : data?.vocabulary;
+      if (Array.isArray(vocabList) && vocabList.length > 0) {
+        cacheVocabulary(activeLanguage?.code || 'IZON', vocabList).catch(() => {});
+      }
       await loadRecentSearches();
-    } catch (error) {
-      console.error('Search failed:', error);
-      Alert.alert('Error', 'Failed to perform search');
+    } catch (_error) {
+      const offlineHits = await searchOfflineVocabulary(activeLanguage?.code || 'IZON', query);
+      setResults({ vocabulary: offlineHits, lessons: [], users: [], offlineFallback: true });
     } finally {
       setSearching(false);
     }

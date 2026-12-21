@@ -1,38 +1,68 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
-import { toText } from '../../utils/localizedText';
+import { toText, normalizeDialect } from '../../utils/localizedText';
 
 const Translation = ({ exercise, onSubmit, disabled }) => {
   const [input, setInput] = useState('');
+  const exerciseKey = exercise?.id || exercise?._id || toText(exercise?.question);
+
+  useEffect(() => {
+    setInput('');
+  }, [exerciseKey]);
+
+  const dialect = normalizeDialect(exercise?.dialect);
 
   return (
     <View style={styles.container}>
-      <Text style={styles.question}>Translate: {toText(exercise?.question)}</Text>
+      <View style={styles.headerRow}>
+        <Text style={styles.question}>Translate: {toText(exercise?.question || exercise?.prompt)}</Text>
+        {dialect ? (
+          <View style={styles.dialectBadge}>
+            <Text style={styles.dialectText}>{dialect}</Text>
+          </View>
+        ) : null}
+      </View>
+
+      {exercise?.howItSounds ? (
+        <Text style={styles.hint}>Say it like: “{toText(exercise.howItSounds)}”</Text>
+      ) : null}
+
       <TextInput
         style={styles.input}
-        placeholder="Type your answer here..."
+        placeholder="Type your translation here..."
         value={input}
         onChangeText={setInput}
         multiline
-        disabled={disabled}
+        editable={!disabled}
       />
-      <TouchableOpacity 
-        style={[styles.submitButton, disabled && { opacity: 0.5 }]} 
-        onPress={() => onSubmit(input)}
+
+      {exercise?.wordOrderTip ? (
+        <Text style={styles.tipText}>Tip: {toText(exercise.wordOrderTip)}</Text>
+      ) : null}
+
+      <TouchableOpacity
+        style={[styles.submitButton, (disabled || !input.trim()) && styles.disabledBtn]}
+        onPress={() => onSubmit(input.trim())}
         disabled={disabled || !input.trim()}
       >
-        <Text style={styles.submitButtonText}>Submit</Text>
+        <Text style={styles.submitButtonText}>Check Translation</Text>
       </TouchableOpacity>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { padding: 20 },
-  question: { fontSize: 20, fontWeight: 'bold', marginBottom: 20 },
-  input: { borderWidth: 1, borderColor: '#ccc', borderRadius: 10, padding: 15, fontSize: 16, marginBottom: 20, backgroundColor: '#fff' },
-  submitButton: { backgroundColor: '#4CAF50', padding: 15, borderRadius: 10, alignItems: 'center' },
-  submitButtonText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
+  container: { padding: 16 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8, marginBottom: 14 },
+  question: { flex: 1, fontSize: 19, fontWeight: 'bold', color: '#111827' },
+  dialectBadge: { backgroundColor: '#E8F5E9', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
+  dialectText: { fontSize: 11, fontWeight: '700', color: '#1B5E20' },
+  hint: { fontSize: 13, color: '#B45309', marginBottom: 10 },
+  input: { borderWidth: 1.5, borderColor: '#D1D5DB', borderRadius: 12, padding: 14, minHeight: 84, textAlignVertical: 'top', fontSize: 16, marginBottom: 14, backgroundColor: '#fff' },
+  tipText: { fontSize: 12, color: '#92400E', backgroundColor: '#FFFBEB', padding: 10, borderRadius: 8, marginBottom: 14 },
+  submitButton: { backgroundColor: '#2E7D32', padding: 14, borderRadius: 12, alignItems: 'center' },
+  disabledBtn: { opacity: 0.5 },
+  submitButtonText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
 });
 
 export default Translation;

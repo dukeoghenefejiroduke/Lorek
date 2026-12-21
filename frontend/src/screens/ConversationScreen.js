@@ -24,6 +24,7 @@ import haptics from '../utils/haptics';
 import * as Speech from 'expo-speech';
 import { LanguageContext } from '../context/LanguageContext';
 import { translatorAPI } from '../services/api';
+import { converseOffline } from '../services/offlineCache';
 
 const { width } = Dimensions.get('window');
 
@@ -147,18 +148,13 @@ const ConversationScreen = ({ route, navigation }) => {
       } else {
         throw new Error('Invalid response from AI conversation service');
       }
-    } catch (error) {
-      console.error('AI conversation error:', error);
-      Alert.alert('Conversation Error', error.message || 'Failed to reach AI partner.');
-      const fallbackBot = {
-        id: Math.random().toString(),
-        sender: 'bot',
-        text: "E duba emi. Let's keep practicing!",
-        translation: "I am fine. Let's keep practicing!",
-        timestamp: new Date().toISOString(),
-        status: 'delivered'
-      };
-      setChat(prev => [...prev, fallbackBot]);
+    } catch (_error) {
+      const offline = await converseOffline(userText, activeLanguage?.code || 'IZON');
+      setChat(prev => [
+        ...prev.slice(0, prev.length - 1),
+        offline.userMessage,
+        offline.botMessage,
+      ]);
     } finally {
       setIsTyping(false);
       haptics.notificationSuccess();

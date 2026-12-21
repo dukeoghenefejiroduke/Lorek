@@ -16,9 +16,10 @@ import {
   TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { vocabularyAPI, pronunciationAPI, gamificationAPI, practiceAPI } from '../services/api';
+import { vocabularyAPI, pronunciationAPI, gamificationAPI, practiceAPI, audioAPI } from '../services/api';
 import Quiz from '../components/Quiz';
 import AudioPlayer from '../components/AudioPlayer';
+import PronunciationGuideModal from '../components/PronunciationGuideModal';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialIcons as Icon, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
@@ -74,6 +75,7 @@ export default function PracticeScreen() {
   const [forecast, setForecast] = useState([]);
   const [loadingForecast, setLoadingForecast] = useState(false);
   const [languageSwitcherVisible, setLanguageSwitcherVisible] = useState(false);
+  const [guideVisible, setGuideVisible] = useState(false);
   
   // SRS Specific State
   const [sessionId, setSessionId] = useState(null);
@@ -237,7 +239,7 @@ export default function PracticeScreen() {
     
      if (!currentQ) return; // Guard clause
     
-    const isCorrect = selectedAnswer === currentQ.correctAnswer;
+    const isCorrect = isOptionCorrect(selectedAnswer, currentQ.correctAnswer);
     const newScore = isCorrect ? score + 1 : score;
 
     // Handle SRS Backend Submission if in SRS mode
@@ -311,17 +313,17 @@ const loadPronunciationWords = async () => {
       });
 
       const words = extractWords(response);
-      const wordsWithAudio = words.filter((word) => word.audioUrl || word.audio);
-
-      if (wordsWithAudio.length === 0) {
-        Alert.alert('No Audio Available', 'No words with audio found. Add audio to your vocabulary first.');
+      if (words.length === 0) {
+        setPronunciationWords([]);
         return;
       }
 
-      setPronunciationWords(wordsWithAudio.slice(0, 10));
+      // Prioritize items with audio, then include items missing audio with pronunciation guide fallback
+      const sorted = [...words].sort((a, b) => Number(Boolean(b.audioUrl || b.audio)) - Number(Boolean(a.audioUrl || a.audio)));
+      setPronunciationWords(sorted.slice(0, 10));
     } catch (error) {
       console.error('Failed to load pronunciation words:', error);
-      Alert.alert('Error', error.response?.data?.data?.message || error.response?.data?.message || 'Failed to load pronunciation words.');
+      setPronunciationWords([]);
     } finally {
       setLoading(false);
     }
@@ -333,19 +335,20 @@ const loadPronunciationWords = async () => {
       setLoading(true);
       const response = await pronunciationAPI.getVocabularyWithPronunciation({
         limit: 15,
-        hasAudio: true,
       });
 
       const words = extractWords(response);
-      const wordsWithAudio = words.filter((word) => word.audioUrl || word.audio).slice(0, 10);
+      const selected = [...words]
+        .sort((a, b) => Number(Boolean(b.audioUrl || b.audio)) - Number(Boolean(a.audioUrl || a.audio)))
+        .slice(0, 10);
 
-      if (wordsWithAudio.length < 5) {
-        Alert.alert('Not Enough Audio', 'Need at least 5 words with audio for the listening quiz.');
+      if (selected.length < 2) {
+        setListeningQuestions([]);
         return;
       }
 
-      const listeningQuiz = wordsWithAudio.map((word) => {
-        const otherWords = wordsWithAudio
+      const listeningQuiz = selected.map((word) => {
+        const otherWords = selected
           .filter((w) => (w._id || w.id) !== (word._id || word.id))
           .sort(() => Math.random() - 0.5)
           .slice(0, 3);
@@ -355,15 +358,24 @@ const loadPronunciationWords = async () => {
           ...otherWords.map((w) => w.englishTranslation || w.english),
         ].sort(() => Math.random() - 0.5);
 
+        const hasAudio = Boolean(word.audioUrl || word.audio);
         return {
           id: word._id || word.id,
-          audioUrl: word.audioUrl || word.audio,
-          question: "Listen to the audio. What does it mean in English?",
+          wordId: word._id || word.id,
+          audioUrl: word.audioUrl || word.audio || null,
+          hasAudio,
+          dialect: word.dialect || null,
+          question: hasAudio
+            ? "Listen to the audio. What does it mean in English?"
+            : `Audio pending — read the pronunciation guide (“${word.howItSounds || word.pronunciation || word.word}”). What does it mean?`,
           correctAnswer: word.englishTranslation || word.english,
           options,
           word: word.izonWord || word.word,
+          howItSounds: word.howItSounds || word.pronunciation || '',
           phonetic: word.phonetic || '',
-          hint: "Tap the play button to listen to the pronunciation",
+          hint: hasAudio
+            ? "Tap the play button to listen to the pronunciation"
+            : "Native audio missing — practice using the plain-English guide or upload audio",
         };
       });
 
@@ -371,10 +383,9 @@ const loadPronunciationWords = async () => {
       setCurrentListeningQuestion(0);
       setListeningScore(0);
       setShowListeningResults(false);
-      setMode('listening-quiz'); // Set mode ONLY on success
+      setMode('listening-quiz');
     } catch (error) {
       console.error('Failed to load listening quiz:', error);
-      Alert.alert('Error', error.response?.data?.data?.message || error.response?.data?.message || 'Failed to load listening quiz.');
     } finally {
       setLoading(false);
     }
@@ -509,28 +520,27 @@ const loadPronunciationWords = async () => {
     
     const currentQ = listeningQuestions[currentListeningQuestion];
     const isCorrect = isOptionCorrect(selectedAnswer, currentQ.correctAnswer);
+    const nextScore = isCorrect ? listeningScore + 1 : listeningScore;
 
     if (isCorrect) {
-      setListeningScore(prev => prev + 1);
+      setListeningScore(nextScore);
       updateStats(true);
     } else {
       updateStats(false);
     }
 
-  // Inside handleListeningAnswer...
   setTimeout(() => {
-  setSelectedOption(null);
-  setShowFeedback(false);
-  
-  if (currentListeningQuestion + 1 < listeningQuestions.length) {
-    setCurrentListeningQuestion(prev => prev + 1);
-    setIsPlayingAudio(false);
-  } else {
-    // LISTENING QUIZ FINISHED
-    handleFinish(listeningScore, listeningQuestions.length); // Call the API update
-    setShowListeningResults(true);
-  }
-}, 1500);
+    setSelectedOption(null);
+    setShowFeedback(false);
+    
+    if (currentListeningQuestion + 1 < listeningQuestions.length) {
+      setCurrentListeningQuestion(prev => prev + 1);
+      setIsPlayingAudio(false);
+    } else {
+      handleFinish(nextScore, listeningQuestions.length);
+      setShowListeningResults(true);
+    }
+  }, 1200);
 
   };
  
@@ -631,7 +641,7 @@ const loadPronunciationWords = async () => {
               style={styles.backButton}
               onPress={resetPractice}
             >
-              <Icon name="arrow-left" size={24} color="#fff" />
+              <Icon name="arrow-back" size={24} color="#fff" />
             </TouchableOpacity>
             <View style={styles.headerTextContainer}>
               <Text style={styles.headerTitle}>Listening Quiz</Text>
@@ -800,7 +810,7 @@ const loadPronunciationWords = async () => {
               style={styles.backButton}
               onPress={resetPractice}
             >
-              <Icon name="arrow-left" size={24} color="#fff" />
+              <Icon name="arrow-back" size={24} color="#fff" />
             </TouchableOpacity>
             <View style={styles.headerTextContainer}>
               <Text style={styles.headerTitle}>Quiz Results</Text>
@@ -915,7 +925,7 @@ const loadPronunciationWords = async () => {
               style={styles.backButton}
               onPress={resetPractice}
             >
-              <Icon name="arrow-left" size={24} color="#fff" />
+              <Icon name="arrow-back" size={24} color="#fff" />
             </TouchableOpacity>
             <View style={styles.headerTextContainer}>
               <Text style={styles.headerTitle}>Practice Complete</Text>
@@ -980,7 +990,7 @@ const loadPronunciationWords = async () => {
               style={styles.backButton}
               onPress={resetPractice}
             >
-              <Icon name="arrow-left" size={24} color="#fff" />
+              <Icon name="arrow-back" size={24} color="#fff" />
             </TouchableOpacity>
             <View style={styles.headerTextContainer}>
               <Text style={styles.headerTitle}>Pronunciation Practice</Text>
@@ -1004,8 +1014,8 @@ const loadPronunciationWords = async () => {
                 style={styles.speakButton}
                 onPress={() => speakWord(currentWord.izonWord || currentWord.word)}
               >
-                <Icon name="volume-high" size={24} color="#FF9800" />
-                <Text style={styles.speakButtonText}>Tap to hear</Text>
+                <Icon name="volume-up" size={24} color="#FF9800" />
+                <Text style={styles.speakButtonText}>Tap for pronunciation</Text>
               </TouchableOpacity>
             </View>
 
@@ -1014,6 +1024,21 @@ const loadPronunciationWords = async () => {
               <AudioPlayer 
                 audioUrl={currentWord.audioUrl || currentWord.audio}
                 word={currentWord.izonWord || currentWord.word}
+                pronunciation={currentWord.howItSounds || currentWord.pronunciation}
+                dialect={currentWord.dialect}
+                onGuidePress={() => setGuideVisible(true)}
+                onUploadPress={() => navigation.navigate('SpeakerUpload', {
+                  wordId: currentWord._id || currentWord.id,
+                  word: currentWord.izonWord || currentWord.word,
+                  english: currentWord.englishTranslation || currentWord.english,
+                  lang: activeLanguage?.code || 'IZON',
+                  dialect: currentWord.dialect || '',
+                })}
+                onRequestPress={() => audioAPI.requestAudio({
+                  wordId: currentWord._id || currentWord.id,
+                  word: currentWord.izonWord || currentWord.word,
+                  lang: activeLanguage?.code || 'IZON',
+                })}
                 showControls={true}
               />
             </View>
@@ -1026,7 +1051,10 @@ const loadPronunciationWords = async () => {
               <AudioPlayer 
                 audioUrl={currentWord.audioUrl || currentWord.audio}
                 word={currentWord.izonWord || currentWord.word}
+                pronunciation={currentWord.howItSounds || currentWord.pronunciation}
+                dialect={currentWord.dialect}
                 onRecord={handleUserRecording}
+                onGuidePress={() => setGuideVisible(true)}
                 showControls={true}
                 showRecordButton={true}
               />
@@ -1212,7 +1240,7 @@ const loadPronunciationWords = async () => {
           <PracticeCard
             title="Listening Practice"
             description="Improve comprehension"
-            icon="ear-hearing"
+            icon="hearing"
             onPress={() => startPractice('listening-quiz')}
             gradient={isDarkMode ? ['#222244', '#333366'] : ['#2196F3', '#1976D2']}
           />
@@ -1220,7 +1248,7 @@ const loadPronunciationWords = async () => {
           <PracticeCard
             title="Speaking Practice"
             description="Pronounce & compare"
-            icon="microphone-outline"
+            icon="mic"
             onPress={() => startPractice('pronunciation')}
             gradient={isDarkMode ? ['#442244', '#663366'] : ['#9C27B0', '#7B1FA2']}
           />
@@ -1228,11 +1256,16 @@ const loadPronunciationWords = async () => {
           <PracticeCard
             title="Quick Practice"
             description="Bite-sized dynamic session"
-            icon="lightning-bolt"
+            icon="bolt"
             onPress={() => startPractice('izon-to-english')} // Map to quick quiz
             gradient={isDarkMode ? ['#224444', '#336666'] : ['#00BCD4', '#0097A7']}
           />
         </View>
+        <PronunciationGuideModal
+          visible={guideVisible}
+          onClose={() => setGuideVisible(false)}
+          language={activeLanguage?.code || 'IZON'}
+        />
 
         <View style={[styles.statsCard, { backgroundColor: theme.card }]}>
           <Text style={[styles.statsTitle, { color: theme.text }]}>Your Progress</Text>

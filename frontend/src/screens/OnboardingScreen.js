@@ -105,6 +105,19 @@ export default function OnboardingScreen({ navigation }) {
         <TouchableOpacity style={[styles.button, { backgroundColor: theme.primary }]} onPress={scrollToNext}>
           <Text style={styles.buttonText}>{currentIndex === slides.length - 1 ? 'Get Started' : 'Next'}</Text>
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.speakerLink}
+          onPress={async () => {
+            await save('hasCompletedOnboarding', 'true');
+            navigation.navigate('SpeakerUpload');
+          }}
+        >
+          <Ionicons name="mic-outline" size={16} color={theme.primary} />
+          <Text style={[styles.speakerLinkText, { color: theme.primary }]}>
+            Speak Izon or Ogbia? Record audio
+          </Text>
+        </TouchableOpacity>
       </View>
     </View>
   );
@@ -124,5 +137,17 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  speakerLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 18,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+  },
+  speakerLinkText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

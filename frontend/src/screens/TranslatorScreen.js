@@ -26,6 +26,7 @@ import { MaterialIcons, Ionicons, FontAwesome5 } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 
 import { translatorAPI, pronunciationAPI } from '../services/api';
+import { translateOffline } from '../services/offlineCache';
 import { AuthContext } from '../context/AuthContext';
 import { LanguageContext } from '../context/LanguageContext';
 import AudioPlayer from '../components/AudioPlayer';
@@ -451,8 +452,8 @@ export default function TranslatorScreen({ navigation }) {
             alternatives: transObj.alternatives || responseData.alternatives || [],
             examples: transObj.examples || responseData.examples || [],
           };
-        } else if (responseData.translated) {
-          translatedVal = responseData.translated;
+        } else if (responseData.translated || responseData.translation || responseData.translatedText) {
+          translatedVal = responseData.translated || responseData.translation || responseData.translatedText;
           infoObj = {
             type: responseData.type || '',
             note: responseData.note || '',
@@ -466,15 +467,28 @@ export default function TranslatorScreen({ navigation }) {
 
         setTranslatedText(translatedVal);
         setTranslationInfo(infoObj);
-        
         haptics.notificationSuccess();
-        loadHistory(); // Refresh history
+        loadHistory();
       } else {
-        setError(response.data.error || 'Translation failed');
-        haptics.notificationError();
+        throw new Error(response.data.error || 'Translation unavailable');
       }
-    } catch (err) {
-      setError(err.response?.data?.error || err.message || 'Network error');
+    } catch (_err) {
+      const offline = await translateOffline(textToTranslate, activeFrom, activeTo);
+      if (offline?.translated) {
+        setTranslatedText(offline.translated);
+        setTranslationInfo({
+          type: 'offline-cache',
+          note: 'Showing cached offline translation.',
+          pronunciation: offline.howItSounds ? { ipa: offline.howItSounds } : null,
+          provider: 'Offline Cache',
+          confidence: 'medium',
+          alternatives: [],
+          examples: [],
+        });
+        setError(null);
+      } else {
+        setError('Offline and no cached translation found for this phrase.');
+      }
       haptics.notificationError();
     } finally {
       setLoading(false);

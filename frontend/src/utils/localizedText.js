@@ -83,3 +83,33 @@ export function isOptionCorrect(option, correctAnswer) {
   }
   return false;
 }
+
+// Return a clean dialect string when real data exists, or null.
+// Never guess or invent a dialect label.
+export function normalizeDialect(val) {
+  if (val === null || val === undefined) return null;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    const lower = trimmed.toLowerCase();
+    if (lower === 'null' || lower === 'undefined' || lower === 'unknown' || lower === 'n/a') {
+      return null;
+    }
+    return trimmed;
+  }
+  if (typeof val === 'object') {
+    const extracted = toText(val.name || val.label || val.dialect || '', '').trim();
+    return extracted ? normalizeDialect(extracted) : null;
+  }
+  return null;
+}
+
+// Normalize user and reference answers for forgiving, diacritic-aware grading.
+export function normalizeAnswer(val) {
+  return toText(val, '')
+    .toLowerCase()
+    .replace(/[.,!?;:"'`’“”()[\]{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+

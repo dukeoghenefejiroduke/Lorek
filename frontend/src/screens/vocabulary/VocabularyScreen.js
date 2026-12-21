@@ -23,7 +23,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialIcons, FontAwesome5, Ionicons } from '@expo/vector-icons';
 import haptics from '../../utils/haptics';
 import { BlurView } from 'expo-blur';
-import { vocabularyAPI, pronunciationAPI } from '../../services/api';
+import { vocabularyAPI, pronunciationAPI, audioAPI } from '../../services/api';
 import WordCard from '../../components/WordCard';
 
 import { ThemeContext, lightTheme } from '../../context/ThemeContext';
@@ -32,7 +32,9 @@ import ScreenHeader from '../../components/ScreenHeader';
 import LanguageSwitcher from '../../components/LanguageSwitcher';
 import LoadingOverlay from '../../components/LoadingOverlay';
 import { handleGlobalError } from '../../utils/errorHandler';
-import { toText } from '../../utils/localizedText';
+import { toText, normalizeDialect } from '../../utils/localizedText';
+import AudioPlayer from '../../components/AudioPlayer';
+import PronunciationGuideModal from '../../components/PronunciationGuideModal';
 
 const { width } = Dimensions.get('window');
 
@@ -58,6 +60,8 @@ const VocabularyScreen = ({ navigation }) => {
   const [reportReason, setReportReason] = useState('');
   const [backendStats, setBackendStats] = useState(null);
   const [languageSwitcherVisible, setLanguageSwitcherVisible] = useState(false);
+  const [guideVisible, setGuideVisible] = useState(false);
+  const [audioActionMsg, setAudioActionMsg] = useState('');
 
   const contextValue = useContext(ThemeContext) || {};
   const { isDarkMode, theme } = contextValue;
@@ -246,6 +250,7 @@ const playAudio = async (wordId) => {
 };
   const handleWordPress = (word) => {
     setSelectedWord(word);
+    setAudioActionMsg('');
     setModalVisible(true);
     haptics.impactLight();
   };
@@ -326,14 +331,21 @@ const playAudio = async (wordId) => {
               </View>
 
               <View style={[styles.difficultyBadge, { backgroundColor: getDifficultyColor(item.difficulty) }]}>
-                <Text style={styles.difficultyText}>{item.difficulty}</Text>
+                <Text style={styles.difficultyText}>{item.difficulty || 'beginner'}</Text>
               </View>
+              {normalizeDialect(item.dialect) ? (
+                <Text style={{ fontSize: 10, color: '#1B5E20', fontWeight: '600', marginTop: 4 }}>
+                  {normalizeDialect(item.dialect)}
+                </Text>
+              ) : null}
 
-              {item.audioAvailable && (
-                <View style={styles.audioIndicator}>
-                  <Ionicons name="volume-high" size={14} color="#4CAF50" />
-                </View>
-              )}
+              <View style={styles.audioIndicator}>
+                <Ionicons
+                  name={item.audioAvailable ? 'volume-high' : 'mic-outline'}
+                  size={14}
+                  color={item.audioAvailable ? '#4CAF50' : '#E65100'}
+                />
+              </View>
 
               <View style={styles.categoryIcon}>
                 <Text style={styles.categoryIconText}>
@@ -422,12 +434,19 @@ const playAudio = async (wordId) => {
               </View>
 
               <View style={styles.listMetadata}>
+                {normalizeDialect(item.dialect) ? (
+                  <Text style={{ fontSize: 10, color: '#1B5E20', fontWeight: '600', marginRight: 4 }}>
+                    {normalizeDialect(item.dialect)}
+                  </Text>
+                ) : null}
                 <View style={[styles.listDifficulty, { backgroundColor: getDifficultyColor(item.difficulty) }]}>
-                  <Text style={styles.listDifficultyText}>{item.difficulty.charAt(0)}</Text>
+                  <Text style={styles.listDifficultyText}>{(item.difficulty || 'b').charAt(0)}</Text>
                 </View>
-                {item.audioAvailable && (
-                  <Ionicons name="volume-high" size={16} color="#4CAF50" />
-                )}
+                <Ionicons
+                  name={item.audioAvailable ? 'volume-high' : 'mic-outline'}
+                  size={16}
+                  color={item.audioAvailable ? '#4CAF50' : '#E65100'}
+                />
                 <MaterialIcons name="chevron-right" size={20} color={isDarkMode ? '#555' : '#ccc'} />
               </View>
             </View>
@@ -652,15 +671,25 @@ const playAudio = async (wordId) => {
                 {/* Metadata */}
                 <View style={styles.modalMetadata}>
                   <View style={[styles.modalBadge, { backgroundColor: getDifficultyColor(selectedWord.difficulty) }]}>
-                    <Text style={styles.modalBadgeText}>{selectedWord.difficulty}</Text>
+                    <Text style={styles.modalBadgeText}>{selectedWord.difficulty || 'beginner'}</Text>
                   </View>
                   <View style={[styles.modalBadge, { backgroundColor: theme.background }]}>
                     <Text style={[styles.modalBadgeText, { color: theme.subText }]}>{selectedWord.category}</Text>
                   </View>
-                  {selectedWord.audioAvailable && (
+                  {normalizeDialect(selectedWord.dialect) ? (
+                    <View style={[styles.modalBadge, { backgroundColor: '#E8F5E9' }]}>
+                      <Text style={[styles.modalBadgeText, { color: '#1B5E20' }]}>{normalizeDialect(selectedWord.dialect)}</Text>
+                    </View>
+                  ) : null}
+                  {selectedWord.audioAvailable ? (
                     <View style={[styles.modalBadge, { backgroundColor: theme.background }]}>
                       <Ionicons name="volume-high" size={14} color={theme.success} />
-                      <Text style={[styles.modalBadgeText, { color: theme.subText }]}>Audio</Text>
+                      <Text style={[styles.modalBadgeText, { color: theme.subText }]}>Native Audio</Text>
+                    </View>
+                  ) : (
+                    <View style={[styles.modalBadge, { backgroundColor: '#FFF3E0' }]}>
+                      <Ionicons name="mic-outline" size={14} color="#E65100" />
+                      <Text style={[styles.modalBadgeText, { color: '#E65100' }]}>Audio Needed</Text>
                     </View>
                   )}
                 </View>
@@ -701,25 +730,59 @@ const playAudio = async (wordId) => {
                   <Image source={{ uri: selectedWord.image }} style={styles.modalImage} />
                 )}
 
+                {/* Audio Player with Honest Missing-Audio Fallback */}
+                <View style={styles.modalSection}>
+                  <AudioPlayer
+                    audioUrl={selectedWord.audioUrl}
+                    pronunciation={toText(selectedWord.pronunciation)}
+                    howItSounds={toText(selectedWord.howItSounds || selectedWord.pronunciation)}
+                    onGuidePress={() => setGuideVisible(true)}
+                    onUploadPress={() => {
+                      setModalVisible(false);
+                      navigation.navigate('SpeakerUpload', {
+                        wordId: selectedWord._id || selectedWord.id,
+                        word: selectedWord.izonWord,
+                        english: selectedWord.englishTranslation,
+                        lang: selectedWord.language || activeLanguage?.code || 'IZON',
+                        dialect: normalizeDialect(selectedWord.dialect) || undefined,
+                      });
+                    }}
+                    onRequestPress={async () => {
+                      try {
+                        await audioAPI.requestAudio({
+                          wordId: selectedWord._id || selectedWord.id,
+                          word: selectedWord.izonWord,
+                          english: selectedWord.englishTranslation,
+                          lang: selectedWord.language || activeLanguage?.code || 'IZON',
+                        });
+                        setAudioActionMsg('Audio recording requested for native speakers.');
+                      } catch (_e) {
+                        setAudioActionMsg('Could not submit audio request right now.');
+                      }
+                    }}
+                  />
+                  {audioActionMsg ? (
+                    <Text style={{ fontSize: 12, color: '#1B5E20', marginTop: 6 }}>{audioActionMsg}</Text>
+                  ) : null}
+                </View>
+
                 {/* Action Buttons */}
                 <View style={styles.modalActions}>
-                  <TouchableOpacity 
-                    style={[styles.modalActionButton, { backgroundColor: `${theme.success}20` }]}
-                    onPress={() => playAudio(selectedWord._id)}
-                  >
-                    <Ionicons name="volume-high" size={20} color={theme.success} />
-                    <Text style={[styles.modalActionText, { color: theme.success }]}>Play Audio</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     style={[styles.modalActionButton, { backgroundColor: `${theme.error}20` }]}
                     onPress={() => setReportModalVisible(true)}
                   >
                     <MaterialIcons name="report" size={20} color={theme.error} />
                     <Text style={[styles.modalActionText, { color: theme.error }]}>Report</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={[styles.modalActionButton, { backgroundColor: `${theme.primary}20` }]}>
+                  <TouchableOpacity
+                    style={[styles.modalActionButton, { backgroundColor: `${theme.primary}20` }]}
+                    onPress={() => toggleFavorite(selectedWord._id)}
+                  >
                     <MaterialIcons name="bookmark" size={20} color={theme.primary} />
-                    <Text style={[styles.modalActionText, { color: theme.primary }]}>Save</Text>
+                    <Text style={[styles.modalActionText, { color: theme.primary }]}>
+                      {favorites.includes(selectedWord._id) ? 'Saved' : 'Save'}
+                    </Text>
                   </TouchableOpacity>
                 </View>
               </ScrollView>
@@ -874,6 +937,11 @@ const playAudio = async (wordId) => {
       <LanguageSwitcher
         visible={languageSwitcherVisible}
         onClose={() => setLanguageSwitcherVisible(false)}
+      />
+      <PronunciationGuideModal
+        visible={guideVisible}
+        onClose={() => setGuideVisible(false)}
+        language={selectedWord?.language || activeLanguage?.code || 'IZON'}
       />
     </View>
   );

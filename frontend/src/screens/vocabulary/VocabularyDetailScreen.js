@@ -1,4 +1,3 @@
-import SafeAreaContainer from '../../components/SafeAreaContainer';
 import React, { useEffect, useState, useContext } from 'react';
 import {
   View,
@@ -9,24 +8,26 @@ import {
   ActivityIndicator,
   StatusBar,
   Platform,
-  Alert,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
-import * as Speech from 'expo-speech';
+import { Ionicons } from '@expo/vector-icons';
 import haptics from '../../utils/haptics';
-import { vocabularyAPI } from '../../services/api';
+import { vocabularyAPI, audioAPI } from '../../services/api';
 import { ThemeContext, lightTheme } from '../../context/ThemeContext';
 import { LanguageContext } from '../../context/LanguageContext';
+import AudioPlayer from '../../components/AudioPlayer';
+import PronunciationGuideModal from '../../components/PronunciationGuideModal';
+import { toText, normalizeDialect } from '../../utils/localizedText';
 
 export default function VocabularyDetailScreen({ navigation, route }) {
   const { wordId, word: initialWord } = route?.params || {};
-  const contextValue = useContext(ThemeContext) || {};
-  const { theme, isDarkMode } = contextValue;
-  const { activeLanguage } = useContext(LanguageContext);
+  const { theme = lightTheme } = useContext(ThemeContext) || {};
+  const { activeLanguage } = useContext(LanguageContext) || {};
   const [word, setWord] = useState(initialWord || null);
   const [loading, setLoading] = useState(!initialWord);
-  const [favorite, setFavorite] = useState(false);
+  const [favorite, setFavorite] = useState(Boolean(initialWord?.isFavorite));
+  const [guideVisible, setGuideVisible] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
 
   useEffect(() => {
     if (wordId && !initialWord) {
@@ -38,32 +39,29 @@ export default function VocabularyDetailScreen({ navigation, route }) {
     try {
       setLoading(true);
       const response = await vocabularyAPI.getById(wordId);
-      setWord(response.data?.data || response.data);
-    } catch (error) {
-      Alert.alert('Word unavailable', 'Could not load this vocabulary item.');
+      const loaded = response.data?.data || response.data;
+      setWord(loaded);
+      setFavorite(Boolean(loaded?.isFavorite));
+    } catch (_error) {
+      setStatusMsg('Could not load this vocabulary item.');
     } finally {
       setLoading(false);
     }
   };
 
-  const speakWord = () => {
-    if (!word?.izonWord) return;
-    haptics.impactLight();
-    Speech.speak(word.izonWord, { rate: 0.8, pitch: 1 });
-  };
-
   const toggleFavorite = async () => {
-    if (!word?._id) return;
+    const id = word?._id || word?.id;
+    if (!id) return;
     try {
       if (favorite) {
-        await vocabularyAPI.removeFromFavorites(word._id);
+        await vocabularyAPI.removeFromFavorites(id);
       } else {
-        await vocabularyAPI.addToFavorites(word._id);
+        await vocabularyAPI.addToFavorites(id);
       }
       setFavorite(!favorite);
       haptics.notificationSuccess();
-    } catch (error) {
-      Alert.alert('Favorite not synced', 'Please try again when the server is reachable.');
+    } catch (_error) {
+      setStatusMsg('Favorite could not be synced right now.');
     }
   };
 
@@ -78,7 +76,7 @@ export default function VocabularyDetailScreen({ navigation, route }) {
   if (!word) {
     return (
       <View style={[styles.centered, { backgroundColor: theme.background }]}>
-        <Text style={[styles.emptyTitle, { color: theme.text }]}>Word not found</Text>
+        <Text style={[styles.emptyTitle, { color: theme.text }]}>{statusMsg || 'Word not found'}</Text>
         <TouchableOpacity style={[styles.backHomeButton, { backgroundColor: theme.primary }]} onPress={() => navigation.goBack()}>
           <Text style={styles.backHomeText}>Go Back</Text>
         </TouchableOpacity>
@@ -86,13 +84,21 @@ export default function VocabularyDetailScreen({ navigation, route }) {
     );
   }
 
-  const examples = Array.isArray(word.examples) ? word.examples : [];
+  const nativeWord = toText(word.izonWord || word.word, `${activeLanguage?.name || 'Izon'} word`);
+  const english = toText(word.englishTranslation || word.english || word.translation, 'Translation unavailable');
+  const howItSounds = toText(word.howItSounds || word.pronunciation?.phonetic || word.pronunciation?.ipa || (typeof word.pronunciation === 'string' ? word.pronunciation : ''));
+  const dialect = normalizeDialect(word.dialect);
+  const examples = Array.isArray(word.examples)
+    ? word.examples
+    : word.example
+      ? [{ izon: word.example, english: word.exampleEnglish || '' }]
+      : [];
   const related = Array.isArray(word.relatedWords) ? word.relatedWords : [];
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <StatusBar barStyle={isDarkMode ? 'light-content' : 'light-content'} backgroundColor={isDarkMode ? '#000' : theme.headerGradient[1]} />
-      <LinearGradient colors={theme.headerGradient} style={styles.header}>
+      <StatusBar barStyle="light-content" />
+      <LinearGradient colors={theme.headerGradient || ['#1a4c2e', '#2e7d32']} style={styles.header}>
         <View style={styles.headerTop}>
           <TouchableOpacity style={styles.iconButton} onPress={() => navigation.goBack()}>
             <Ionicons name="arrow-back" size={24} color="#fff" />
@@ -102,41 +108,70 @@ export default function VocabularyDetailScreen({ navigation, route }) {
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.word}>{word.izonWord || `${activeLanguage?.name || 'Izon'} word`}</Text>
-        <Text style={styles.translation}>{word.englishTranslation || word.translation || 'Translation unavailable'}</Text>
+        <Text style={styles.word}>{nativeWord}</Text>
+        <Text style={styles.translation}>{english}</Text>
         <View style={styles.metaRow}>
-          {!!word.category && <Text style={[styles.metaChip, { color: theme.primary, backgroundColor: theme.surface }]}>{word.category}</Text>}
-          {!!word.partOfSpeech && <Text style={[styles.metaChip, { color: theme.primary, backgroundColor: theme.surface }]}>{word.partOfSpeech}</Text>}
-          {!!word.difficulty && <Text style={[styles.metaChip, { color: theme.primary, backgroundColor: theme.surface }]}>{word.difficulty}</Text>}
+          {dialect ? (
+            <Text style={[styles.metaChip, styles.dialectChip]}>Dialect: {dialect}</Text>
+          ) : null}
+          {!!word.category && (
+            <Text style={[styles.metaChip, { color: theme.primary, backgroundColor: theme.surface || '#fff' }]}>
+              {toText(word.category)}
+            </Text>
+          )}
+          {!!word.difficulty && (
+            <Text style={[styles.metaChip, { color: theme.primary, backgroundColor: theme.surface || '#fff' }]}>
+              {toText(word.difficulty)}
+            </Text>
+          )}
         </View>
       </LinearGradient>
 
       <ScrollView contentContainerStyle={styles.content}>
-        <TouchableOpacity style={[styles.listenCard, { backgroundColor: theme.card }]} onPress={speakWord}>
-          <View style={[styles.listenIcon, { backgroundColor: theme.primary + '20' }]}>
-            <Ionicons name="volume-high" size={24} color={theme.primary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.listenTitle, { color: theme.text }]}>Listen and repeat</Text>
-            <Text style={[styles.listenText, { color: theme.subText }]}>Play the word slowly for pronunciation practice.</Text>
-          </View>
-          <MaterialIcons name="chevron-right" size={24} color={theme.subText} />
-        </TouchableOpacity>
+        {statusMsg ? <Text style={styles.statusMsg}>{statusMsg}</Text> : null}
 
-        {!!word.pronunciation?.ipa && (
+        <AudioPlayer
+          audioUrl={word.audioUrl || null}
+          word={nativeWord}
+          pronunciation={howItSounds}
+          dialect={dialect}
+          onGuidePress={() => setGuideVisible(true)}
+          onUploadPress={() =>
+            navigation.navigate('SpeakerUpload', {
+              wordId: word._id || word.id,
+              word: nativeWord,
+              english,
+              lang: word.lang || activeLanguage?.code || 'IZON',
+              dialect: dialect || '',
+            })
+          }
+          onRequestPress={() =>
+            audioAPI.requestAudio({
+              wordId: word._id || word.id,
+              word: nativeWord,
+              lang: word.lang || activeLanguage?.code || 'IZON',
+            })
+          }
+          showControls={Boolean(word.audioUrl)}
+        />
+
+        {howItSounds ? (
           <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Pronunciation</Text>
-            <Text style={[styles.ipa, { backgroundColor: theme.card, color: theme.text }]}>{word.pronunciation.ipa}</Text>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>How It Sounds</Text>
+            <Text style={[styles.ipa, { backgroundColor: theme.card, color: theme.text }]}>“{howItSounds}”</Text>
+            {word.soundTip ? (
+              <Text style={[styles.soundTip, { color: theme.subText }]}>Tip: {toText(word.soundTip)}</Text>
+            ) : null}
           </View>
-        )}
+        ) : null}
 
         {examples.length > 0 && (
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, { color: theme.text }]}>Examples</Text>
             {examples.map((example, index) => (
-              <View key={`${example.izon || index}`} style={[styles.exampleCard, { backgroundColor: theme.card }]}>
-                <Text style={[styles.exampleIzon, { color: theme.primary }]}>{example.izon || example.text}</Text>
-                <Text style={[styles.exampleEnglish, { color: theme.subText }]}>{example.english || example.translation}</Text>
+              <View key={`${index}`} style={[styles.exampleCard, { backgroundColor: theme.card }]}>
+                <Text style={[styles.exampleIzon, { color: theme.primary }]}>{toText(example.izon || example.text)}</Text>
+                <Text style={[styles.exampleEnglish, { color: theme.subText }]}>{toText(example.english || example.translation)}</Text>
               </View>
             ))}
           </View>
@@ -147,7 +182,9 @@ export default function VocabularyDetailScreen({ navigation, route }) {
             <Text style={[styles.sectionTitle, { color: theme.text }]}>Related Words</Text>
             <View style={styles.relatedWrap}>
               {related.map((item, index) => (
-                <Text key={`${item}-${index}`} style={[styles.relatedChip, { backgroundColor: theme.primary + '20', color: theme.primary }]}>{item}</Text>
+                <Text key={`${index}`} style={[styles.relatedChip, { backgroundColor: `${theme.primary}20`, color: theme.primary }]}>
+                  {toText(item)}
+                </Text>
               ))}
             </View>
           </View>
@@ -158,12 +195,19 @@ export default function VocabularyDetailScreen({ navigation, route }) {
             <Ionicons name="pencil" size={18} color="#fff" />
             <Text style={styles.actionText}>Practice</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.actionButton, { backgroundColor: theme.primary + '20' }]} onPress={() => navigation.navigate('Vocabulary')}>
+          <TouchableOpacity style={[styles.actionButton, { backgroundColor: `${theme.primary}20` }]} onPress={() => navigation.navigate('Vocabulary')}>
             <Ionicons name="list" size={18} color={theme.primary} />
             <Text style={[styles.secondaryActionText, { color: theme.primary }]}>More Words</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
+
+      <PronunciationGuideModal
+        visible={guideVisible}
+        onClose={() => setGuideVisible(false)}
+        highlightText={nativeWord}
+        language={word.lang || activeLanguage?.code || 'IZON'}
+      />
     </View>
   );
 }
@@ -171,27 +215,26 @@ export default function VocabularyDetailScreen({ navigation, route }) {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  header: { paddingTop: Platform.OS === 'ios' ? 58 : 38, paddingHorizontal: 20, paddingBottom: 30, borderBottomLeftRadius: 30, borderBottomRightRadius: 30 },
+  header: { paddingTop: Platform.OS === 'ios' ? 58 : 38, paddingHorizontal: 20, paddingBottom: 26, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
   headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   iconButton: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' },
-  word: { color: '#fff', fontSize: 38, fontWeight: '800', marginTop: 28 },
-  translation: { color: 'rgba(255,255,255,0.92)', fontSize: 20, marginTop: 8 },
-  metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 18 },
-  metaChip: { overflow: 'hidden', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 6, fontSize: 12, fontWeight: '700', textTransform: 'capitalize' },
-  content: { padding: 20, paddingBottom: 36 },
-  listenCard: { borderRadius: 16, padding: 16, flexDirection: 'row', alignItems: 'center', elevation: 2 },
-  listenIcon: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', marginRight: 14 },
-  listenTitle: { fontSize: 16, fontWeight: '700' },
-  listenText: { fontSize: 13, marginTop: 3 },
-  section: { marginTop: 24 },
-  sectionTitle: { fontSize: 17, fontWeight: '800', marginBottom: 12 },
-  ipa: { borderRadius: 14, padding: 16, fontSize: 18 },
-  exampleCard: { borderRadius: 14, padding: 16, marginBottom: 10 },
+  word: { color: '#fff', fontSize: 34, fontWeight: '800', marginTop: 22 },
+  translation: { color: 'rgba(255,255,255,0.92)', fontSize: 19, marginTop: 6 },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
+  metaChip: { overflow: 'hidden', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 5, fontSize: 12, fontWeight: '700' },
+  dialectChip: { backgroundColor: '#DCFCE7', color: '#14532D' },
+  content: { padding: 18, paddingBottom: 36 },
+  statusMsg: { fontSize: 13, color: '#B45309', marginBottom: 8 },
+  section: { marginTop: 20 },
+  sectionTitle: { fontSize: 16, fontWeight: '800', marginBottom: 8 },
+  ipa: { borderRadius: 12, padding: 14, fontSize: 17, fontWeight: '600' },
+  soundTip: { fontSize: 13, marginTop: 6, lineHeight: 19 },
+  exampleCard: { borderRadius: 12, padding: 14, marginBottom: 10 },
   exampleIzon: { fontSize: 16, fontWeight: '700' },
-  exampleEnglish: { marginTop: 6, fontSize: 14 },
+  exampleEnglish: { marginTop: 4, fontSize: 14 },
   relatedWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   relatedChip: { borderRadius: 12, overflow: 'hidden', paddingHorizontal: 12, paddingVertical: 8, fontWeight: '700' },
-  actions: { flexDirection: 'row', gap: 12, marginTop: 28 },
+  actions: { flexDirection: 'row', gap: 12, marginTop: 24 },
   actionButton: { flex: 1, borderRadius: 14, paddingVertical: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   actionText: { color: '#fff', fontWeight: '800' },
   secondaryActionText: { fontWeight: '800' },

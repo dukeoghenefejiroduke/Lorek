@@ -27,6 +27,8 @@ import SafeAreaContainer from '../components/SafeAreaContainer';
 import { gamificationAPI, vocabularyAPI, communityAPI, progressAPI } from '../services/api'; 
 import LanguageSwitcher from '../components/LanguageSwitcher';
 import { LanguageContext } from '../context/LanguageContext';
+import PronunciationGuideModal from '../components/PronunciationGuideModal';
+import { downloadOfflinePhrasebook, shareOfflinePhrasebook } from '../services/offlineCache';
 
 const { width } = Dimensions.get('window');
 
@@ -37,6 +39,7 @@ const HomeScreen = () => {
   const { theme = lightTheme, isDarkMode = false, toggleTheme } = contextValue;
   
   const { activeLanguage } = useContext(LanguageContext);
+  const [guideVisible, setGuideVisible] = useState(false);
   
   // Animation values
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -325,6 +328,54 @@ const HomeScreen = () => {
           </View>
         </View>
 
+        {/* One-tap Offline Phrasebook & Heritage Quick Tools */}
+        <View style={[styles.offlineCard, { backgroundColor: theme.card }]}>
+          <View style={styles.offlineHeader}>
+            <MaterialIcons name="offline-pin" size={22} color={theme.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.offlineTitle, { color: theme.text }]}>
+                Offline {activeLanguage?.name || 'Izon'} Phrasebook
+              </Text>
+              <Text style={[styles.offlineSubtitle, { color: theme.subText }]}>
+                Includes dialects, gb/kp pronunciation guide, proverbs &amp; cultural notes.
+              </Text>
+            </View>
+          </View>
+          <View style={styles.offlineActions}>
+            <TouchableOpacity
+              style={[styles.offlineBtn, { backgroundColor: theme.primary }]}
+              onPress={() => downloadOfflinePhrasebook(activeLanguage?.code || 'IZON')}
+            >
+              <Ionicons name="download-outline" size={16} color="#fff" />
+              <Text style={styles.offlineBtnText}>Download HTML</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.offlineBtn, styles.waBtn]}
+              onPress={() => shareOfflinePhrasebook(activeLanguage?.code || 'IZON', 'whatsapp')}
+            >
+              <Ionicons name="logo-whatsapp" size={16} color="#fff" />
+              <Text style={styles.offlineBtnText}>WhatsApp</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.offlineBtn, styles.shareOutlineBtn]}
+              onPress={() => shareOfflinePhrasebook(activeLanguage?.code || 'IZON', 'share')}
+            >
+              <Ionicons name="share-social-outline" size={16} color="#1B5E20" />
+              <Text style={styles.shareOutlineText}>Share</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={styles.offlineLinksRow}>
+            <TouchableOpacity style={styles.quickLinkChip} onPress={() => setGuideVisible(true)}>
+              <MaterialIcons name="menu-book" size={15} color="#1B5E20" />
+              <Text style={styles.quickLinkText}>Pronunciation Guide</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.quickLinkChip} onPress={() => navigation.navigate('SpeakerUpload')}>
+              <MaterialIcons name="mic" size={15} color="#1B5E20" />
+              <Text style={styles.quickLinkText}>Record Audio</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
         {/* Achievements from API */}
         <View style={styles.achievementsSection}>
           <View style={styles.sectionHeader}>
@@ -397,6 +448,11 @@ const HomeScreen = () => {
        onLanguageChange={(language) => {
          fetchDashboardData(); // Refresh data to reflect potential language-specific content
        }}
+     />
+     <PronunciationGuideModal
+       visible={guideVisible}
+       onClose={() => setGuideVisible(false)}
+       language={activeLanguage?.code || 'IZON'}
      />
 
      </SafeAreaContainer>
@@ -954,6 +1010,86 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: 'bold',
     marginRight: 2,
+  },
+  offlineCard: {
+    marginHorizontal: 15,
+    marginBottom: 20,
+    borderRadius: 16,
+    padding: 15,
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+  },
+  offlineHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginBottom: 12,
+  },
+  offlineTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginBottom: 2,
+  },
+  offlineSubtitle: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  offlineActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 10,
+  },
+  offlineBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  waBtn: {
+    backgroundColor: '#25D366',
+  },
+  shareOutlineBtn: {
+    backgroundColor: '#E8F5E9',
+    borderWidth: 1,
+    borderColor: '#1B5E20',
+  },
+  offlineBtnText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  shareOutlineText: {
+    color: '#1B5E20',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  offlineLinksRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(0,0,0,0.06)',
+  },
+  quickLinkChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#E8F5E9',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  quickLinkText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#1B5E20',
   },
 });
 

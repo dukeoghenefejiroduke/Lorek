@@ -4,7 +4,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { MaterialIcons as Icon } from '@expo/vector-icons';
 import ProgressBar from './ProgressBar';
 import { ThemeContext } from '../context/ThemeContext';
-import { toText } from '../utils/localizedText';
+import { toText, normalizeDialect } from '../utils/localizedText';
 
 export default function LessonCard({ lesson, onPress, progress = 0, status = 'available', compact = false }) {
   const { theme } = useContext(ThemeContext);
@@ -102,6 +102,11 @@ export default function LessonCard({ lesson, onPress, progress = 0, status = 'av
             <Text style={[styles.statText, { color: theme.subText }]}>{lesson.rewards.basePoints} XP</Text>
           </View>
         )}
+        {normalizeDialect(lesson?.dialect) ? (
+          <View style={styles.dialectBadge}>
+            <Text style={styles.dialectBadgeText}>{normalizeDialect(lesson.dialect)}</Text>
+          </View>
+        ) : null}
       </View>
 
       {progress > 0 && (
@@ -253,5 +258,16 @@ const styles = StyleSheet.create({
   startText: {
     fontWeight: 'bold',
     fontSize: 14,
+  },
+  dialectBadge: {
+    backgroundColor: '#E8F5E9',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  dialectBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1B5E20',
   },
 });

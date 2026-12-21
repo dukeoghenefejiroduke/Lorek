@@ -40,8 +40,8 @@ async function createAppServer() {
     next();
   });
 
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
@@ -54,7 +54,7 @@ async function createAppServer() {
     username: 'Pere',
     name: 'Pere',
     email: 'learner@lorek.app',
-    role: 'user',
+    role: 'admin',
     isPremium: true,
     xp: 120,
     points: 120,
@@ -84,6 +84,245 @@ async function createAppServer() {
   const completedLessonsSet = new Set<string>();
   const favoriteVocabSet = new Set<string>();
   const translationHistory: Array<Record<string, unknown>> = [];
+
+  // Stateful native audio registry, requests, and unified moderation queue
+  interface ApprovedAudioRecord {
+    url: string;
+    dialect: string | null;
+    uploadedBy: string;
+    approvedAt: string;
+  }
+  interface ModerationItem {
+    _id: string;
+    id: string;
+    kind: 'audio' | 'vocabulary' | 'phrase';
+    status: 'pending' | 'approved' | 'rejected';
+    languageCode: string;
+    dialect: string | null;
+    wordId?: string;
+    word: string;
+    english: string;
+    howItSounds: string;
+    contextNote: string;
+    audioUrl?: string;
+    contributorName: string;
+    createdAt: string;
+    reviewedAt?: string;
+    publishedToLive?: boolean;
+  }
+  const audioRecordingsMap = new Map<string, ApprovedAudioRecord>();
+  const audioRequestsMap = new Map<string, { wordId: string; word: string; lang: string; count: number; lastRequestedAt: string }>();
+  const approvedLiveVocab: Array<{
+    id: string;
+    word: string;
+    english: string;
+    howItSounds: string;
+    soundTip?: string;
+    category: string;
+    dialect: string | null;
+    example: string;
+    exampleEnglish: string;
+    lang: string;
+    audioUrl?: string;
+  }> = [];
+  const moderationQueue: ModerationItem[] = [
+    {
+      _id: 'mod-seed-1',
+      id: 'mod-seed-1',
+      kind: 'phrase',
+      status: 'pending',
+      languageCode: 'OGBIA',
+      dialect: null,
+      word: 'Adodón emi nua',
+      english: 'Today is good / Thankful today',
+      howItSounds: 'Ah-doh-don eh-mee noo-ah',
+      contextNote: 'Shared by a community speaker in Kolo for review before publishing.',
+      contributorName: 'Adaeze K.',
+      createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString()
+    }
+  ];
+
+  const cleanDialect = (val: unknown): string | null => {
+    if (typeof val !== 'string') return null;
+    const t = val.trim();
+    if (!t || ['null', 'undefined', 'unknown', 'n/a'].includes(t.toLowerCase())) return null;
+    return t;
+  };
+
+  const getEnrichedVocabulary = (lang: string, category = 'all', q = '') => {
+    const base = getVocabulary(lang, category, q).map((item) => {
+      const rec = audioRecordingsMap.get(item.id);
+      const d = cleanDialect(rec?.dialect ?? (item as { dialect?: string }).dialect);
+      return {
+        ...item,
+        dialect: d,
+        audioUrl: rec?.url || null,
+        audioAvailable: Boolean(rec?.url)
+      };
+    });
+    const normLang = lang.toUpperCase().startsWith('OGB') ? 'OGBIA' : 'IZON';
+    const extra = approvedLiveVocab
+      .filter((v) => v.lang === normLang)
+      .filter((v) => !category || category === 'all' || v.category.toLowerCase() === category.toLowerCase())
+      .filter((v) => {
+        if (!q || !q.trim()) return true;
+        const ql = q.trim().toLowerCase();
+        return v.word.toLowerCase().includes(ql) || v.english.toLowerCase().includes(ql) || v.howItSounds.toLowerCase().includes(ql);
+      })
+      .map((item) => {
+        const rec = audioRecordingsMap.get(item.id);
+        const url = rec?.url || item.audioUrl || null;
+        return {
+          ...item,
+          dialect: cleanDialect(rec?.dialect ?? item.dialect),
+          audioUrl: url,
+          audioAvailable: Boolean(url)
+        };
+      });
+    return [...extra, ...base];
+  };
+
+  // Build exact top 200 prioritized core Izon items (160 core vocab + 40 core proverbs & lesson phrases)
+  const buildPriorityAudioItems = (lang: 'IZON' | 'OGBIA') => {
+    const vocab = getEnrichedVocabulary(lang, 'all', '');
+    const items: Array<{
+      id: string;
+      word: string;
+      english: string;
+      howItSounds: string;
+      category: string;
+      type: 'vocab' | 'proverb' | 'phrase';
+      dialect: string | null;
+      priority: number;
+      audioAvailable: boolean;
+      audioUrl: string | null;
+      requestCount: number;
+    }> = vocab.map((v, i) => ({
+      id: v.id,
+      word: v.word,
+      english: v.english,
+      howItSounds: v.howItSounds,
+      category: v.category,
+      type: 'vocab' as const,
+      dialect: cleanDialect(v.dialect),
+      priority: i + 1,
+      audioAvailable: Boolean(v.audioAvailable),
+      audioUrl: v.audioUrl || null,
+      requestCount: audioRequestsMap.get(v.id)?.count || 0
+    }));
+
+    const seenWords = new Set(items.map((x) => x.word.toLowerCase().trim()));
+    if (lang === 'IZON' && items.length < 200) {
+      const { proverbs } = getCultureData('IZON');
+      for (const p of proverbs) {
+        if (items.length >= 200) break;
+        const key = p.native.toLowerCase().trim();
+        if (seenWords.has(key)) continue;
+        seenWords.add(key);
+        const rec = audioRecordingsMap.get(p.id);
+        items.push({
+          id: p.id,
+          word: p.native,
+          english: p.meaning,
+          howItSounds: p.howItSounds,
+          category: p.category || 'proverb',
+          type: 'proverb',
+          dialect: cleanDialect((p as { dialect?: string }).dialect),
+          priority: items.length + 1,
+          audioAvailable: Boolean(rec?.url),
+          audioUrl: rec?.url || null,
+          requestCount: audioRequestsMap.get(p.id)?.count || 0
+        });
+      }
+      const units = getCurriculum('IZON');
+      for (const u of units) {
+        for (const l of u.lessons) {
+          for (const ex of l.examples || []) {
+            if (items.length >= 200) break;
+            const key = String(ex.native || '').toLowerCase().trim();
+            if (!key || seenWords.has(key)) continue;
+            seenWords.add(key);
+            const exId = `iz-phr-${items.length + 1}`;
+            const rec = audioRecordingsMap.get(exId);
+            items.push({
+              id: exId,
+              word: ex.native,
+              english: ex.english,
+              howItSounds: ex.howItSounds || '',
+              category: l.category || 'phrase',
+              type: 'phrase',
+              dialect: cleanDialect((ex as { dialect?: string }).dialect ?? (l as { dialect?: string }).dialect),
+              priority: items.length + 1,
+              audioAvailable: Boolean(rec?.url),
+              audioUrl: rec?.url || null,
+              requestCount: audioRequestsMap.get(exId)?.count || 0
+            });
+          }
+          if (items.length >= 200) break;
+        }
+        if (items.length >= 200) break;
+      }
+      if (items.length < 200) {
+        for (const u of units) {
+          for (const l of u.lessons) {
+            for (const v of l.vocabulary || []) {
+              if (items.length >= 200) break;
+              const raw = String(v.word || '').trim();
+              const key = raw.toLowerCase();
+              if (!raw || seenWords.has(key)) continue;
+              seenWords.add(key);
+              const vId = `iz-lvoc-${items.length + 1}`;
+              const rec = audioRecordingsMap.get(vId);
+              items.push({
+                id: vId,
+                word: raw,
+                english: v.english || '',
+                howItSounds: v.howItSounds || '',
+                category: l.category || 'vocab',
+                type: 'vocab',
+                dialect: cleanDialect((v as { dialect?: string }).dialect ?? (l as { dialect?: string }).dialect),
+                priority: items.length + 1,
+                audioAvailable: Boolean(rec?.url),
+                audioUrl: rec?.url || null,
+                requestCount: audioRequestsMap.get(vId)?.count || 0
+              });
+            }
+            for (const ex of l.exercises || []) {
+              if (items.length >= 200) break;
+              if (ex.type !== 'sentence-builder' && ex.type !== 'translation' && ex.type !== 'dialogue') continue;
+              const raw = String(ex.correctAnswer || '').trim();
+              const key = raw.toLowerCase();
+              if (!raw || raw.startsWith('Practice ') || raw.length < 2 || seenWords.has(key)) continue;
+              seenWords.add(key);
+              const exId = `iz-ex-${items.length + 1}`;
+              const rec = audioRecordingsMap.get(exId);
+              const cleanMeaning = String(ex.prompt || '')
+                .replace(/^Translate(?: the conversation)?:\s*/i, '')
+                .replace(/^Tap the words in order to say:\s*/i, '')
+                .replace(/^["']|["']$/g, '')
+                .trim();
+              items.push({
+                id: exId,
+                word: raw,
+                english: cleanMeaning,
+                howItSounds: '',
+                category: l.category || 'phrase',
+                type: 'phrase',
+                dialect: cleanDialect((ex as { dialect?: string }).dialect ?? (l as { dialect?: string }).dialect),
+                priority: items.length + 1,
+                audioAvailable: Boolean(rec?.url),
+                audioUrl: rec?.url || null,
+                requestCount: audioRequestsMap.get(exId)?.count || 0
+              });
+            }
+            if (items.length >= 200) break;
+          }
+          if (items.length >= 200) break;
+        }
+      }
+    }
+    return items.slice(0, 200);
+  };
 
   const getRequestedLang = (req: express.Request): string => {
     const qLang = typeof req.query.lang === 'string' ? req.query.lang : '';
@@ -154,60 +393,73 @@ async function createAppServer() {
 
   // Auth endpoints
   app.post(['/api/auth/login', '/auth/login'], (req, res) => {
-    const email = String(req.body?.email || '').trim().toLowerCase();
-    if (!email) {
-      res.status(400).json({ success: false, message: 'Please provide an email address.' });
-      return;
+    try {
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) {
+        res.status(400).json({ success: false, message: 'Please provide a valid email address.' });
+        return;
+      }
+      const existing = usersByEmail.get(email);
+      const userObj = existing
+        ? sanitizeUser(existing)
+        : {
+            ...demoUser,
+            _id: `lorek-${Date.now()}`,
+            id: `lorek-${Date.now()}`,
+            email,
+            username: (email.split('@')[0] || 'Learner').replace(/[^a-zA-Z0-9_]/g, '') || 'Learner',
+            name: (email.split('@')[0] || 'Learner')
+          };
+      const payload = {
+        token: 'lorek-local-jwt-token',
+        refreshToken: 'lorek-local-refresh-token',
+        expiresIn: 604800,
+        user: userObj
+      };
+      res.json({
+        success: true,
+        ...payload,
+        data: payload
+      });
+    } catch (_err) {
+      res.status(400).json({ success: false, message: 'Could not complete sign in. Please check your details.' });
     }
-    const existing = usersByEmail.get(email);
-    const userObj = existing
-      ? sanitizeUser(existing)
-      : {
-          ...demoUser,
-          _id: `lorek-${Date.now()}`,
-          id: `lorek-${Date.now()}`,
-          email,
-          username: (email.split('@')[0] || 'Learner').replace(/[^a-zA-Z0-9_]/g, '') || 'Learner',
-          name: (email.split('@')[0] || 'Learner')
-        };
-    const payload = {
-      token: 'lorek-local-jwt-token',
-      refreshToken: 'lorek-local-refresh-token',
-      expiresIn: 604800,
-      user: userObj
-    };
-    res.json({
-      success: true,
-      ...payload,
-      data: payload
-    });
   });
 
   app.post(['/api/auth/register', '/auth/register'], (req, res) => {
-    const email = String(req.body?.email || 'learner@lorek.app').trim().toLowerCase();
-    const username = String(req.body?.username || req.body?.name || email.split('@')[0] || 'Learner').trim();
-    const newUser = {
-      ...demoUser,
-      _id: `lorek-${Date.now()}`,
-      id: `lorek-${Date.now()}`,
-      username,
-      name: username,
-      email
-    };
-    usersByEmail.set(email, newUser);
-    const safeUser = sanitizeUser(newUser);
-    const payload = {
-      token: 'lorek-local-jwt-token',
-      refreshToken: 'lorek-local-refresh-token',
-      expiresIn: 604800,
-      user: safeUser
-    };
-    res.status(201).json({
-      success: true,
-      message: 'Account created! You can now sign in and begin learning.',
-      ...payload,
-      data: payload
-    });
+    try {
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) {
+        res.status(400).json({ success: false, message: 'Please enter a valid email address.' });
+        return;
+      }
+      const username = String(req.body?.username || req.body?.name || email.split('@')[0] || 'Learner').trim();
+      const newUser = {
+        ...demoUser,
+        _id: `lorek-${Date.now()}`,
+        id: `lorek-${Date.now()}`,
+        username,
+        name: username,
+        email,
+        role: 'user'
+      };
+      usersByEmail.set(email, newUser);
+      const safeUser = sanitizeUser(newUser);
+      const payload = {
+        token: 'lorek-local-jwt-token',
+        refreshToken: 'lorek-local-refresh-token',
+        expiresIn: 604800,
+        user: safeUser
+      };
+      res.status(201).json({
+        success: true,
+        message: 'Account created! You can now sign in and begin learning.',
+        ...payload,
+        data: payload
+      });
+    } catch (_err) {
+      res.status(400).json({ success: false, message: 'Could not create account. Please check your details.' });
+    }
   });
 
   app.post(['/api/auth/google', '/auth/google'], (req, res) => {
@@ -334,33 +586,101 @@ async function createAppServer() {
   });
 
   const mapExpoLesson = (l: ReturnType<typeof getCurriculum>[number]['lessons'][number], idx: number) => {
-    const mappedVocab = l.vocabulary.map((v) => ({
-      word: v.word,
-      izon: v.word,
-      izonWord: v.word,
-      english: v.english,
-      englishTranslation: v.english,
-      pronunciation: v.howItSounds,
-      tip: v.soundTip
-    }));
-    const mappedExercises = l.exercises.map((ex, eIdx) => ({
-      ...ex,
-      type: ex.type === 'sentence-builder' || ex.type === 'dialogue' ? 'multiple-choice' : ex.type,
-      question: { english: ex.prompt, izon: ex.prompt },
-      options: ex.options
+    const lessonLang = String((l as { lang?: string }).lang || (l.id.startsWith('og') ? 'OGBIA' : 'IZON')).toUpperCase();
+    const cultureForLang = getCultureData(lessonLang);
+    const lessonDialect = cleanDialect((l as { dialect?: string }).dialect ?? (l.vocabulary?.[0] as { dialect?: string } | undefined)?.dialect);
+    const matchedProverb = cultureForLang.proverbs[idx % Math.max(1, cultureForLang.proverbs.length)] || null;
+    const wordOrderTip = lessonLang.startsWith('OGB')
+      ? 'Ogbia generally uses Subject · Verb · Object word order, similar to English.'
+      : 'In Izon, polite requests and verbs often sit at the end of the sentence (Subject · Object · Verb).';
+
+    const enrichedVocab = getEnrichedVocabulary(lessonLang);
+    const enrichedByWord = new Map<string, (typeof enrichedVocab)[number]>();
+    for (const item of enrichedVocab) {
+      if (item.word) enrichedByWord.set(String(item.word).trim().toLowerCase(), item);
+    }
+
+    const mappedVocab = l.vocabulary.map((v, vIdx) => {
+      const lookupKey = String(v.word || '').trim().toLowerCase();
+      const matched = enrichedByWord.get(lookupKey);
+      const vId = String(matched?.id || `${l.id}-v-${vIdx}`);
+      const rec = audioRecordingsMap.get(vId) || (matched?.id ? audioRecordingsMap.get(String(matched.id)) : undefined);
+      const vDialect = cleanDialect(rec?.dialect ?? matched?.dialect ?? (v as { dialect?: string }).dialect);
+      return {
+        id: vId,
+        _id: vId,
+        word: v.word,
+        izon: v.word,
+        izonWord: v.word,
+        english: v.english,
+        englishTranslation: v.english,
+        pronunciation: v.howItSounds,
+        howItSounds: v.howItSounds,
+        tip: v.soundTip,
+        soundTip: v.soundTip,
+        dialect: vDialect,
+        audioUrl: rec?.url || matched?.audioUrl || null,
+        audioAvailable: Boolean(rec?.url || matched?.audioUrl)
+      };
+    });
+
+    const mappedExercises = l.exercises.map((ex, eIdx) => {
+      const vocabHit = mappedVocab.find(
+        (v) =>
+          v.word.toLowerCase() === String(ex.correctAnswer || '').toLowerCase() ||
+          String(ex.prompt || '').toLowerCase().includes(v.word.toLowerCase())
+      ) || mappedVocab[eIdx % Math.max(1, mappedVocab.length)];
+      const exDialect = cleanDialect((ex as { dialect?: string }).dialect ?? vocabHit?.dialect ?? lessonDialect);
+      const mappedType: string = ex.type === 'sentence-builder' ? 'reorder' : ex.type;
+      const exAudio = (vocabHit && vocabHit.audioUrl) || null;
+      const correctStr = ex.correctAnswer || (ex.wordTiles ? ex.wordTiles.join(' ') : `Practice ${eIdx + 1}`);
+      const tiles = ex.wordTiles && ex.wordTiles.length > 0
+        ? ex.wordTiles
+        : (mappedType === 'reorder' || mappedType === 'word-bank'
+            ? correctStr.split(/\s+/).filter(Boolean)
+            : undefined);
+
+      let options = ex.options
         ? ex.options.map((o) => ({ ...o, izon: o.text, english: o.text }))
-        : ex.wordTiles
-          ? [
-              { id: `${ex.id}-a`, text: ex.correctAnswer || ex.wordTiles.join(' '), izon: ex.correctAnswer || ex.wordTiles.join(' '), english: ex.correctAnswer || ex.wordTiles.join(' '), isCorrect: true },
-              { id: `${ex.id}-b`, text: ex.wordTiles.slice().reverse().join(' '), izon: ex.wordTiles.slice().reverse().join(' '), english: ex.wordTiles.slice().reverse().join(' '), isCorrect: false }
-            ]
-          : undefined,
-      correctAnswer: ex.correctAnswer || `Practice ${eIdx + 1}`
-    }));
+        : undefined;
+      if (mappedType === 'dialogue' && (!options || options.length < 2)) {
+        const distractors = mappedVocab
+          .filter((v) => v.word.toLowerCase() !== correctStr.toLowerCase())
+          .slice(0, 2)
+          .map((v, di) => ({ id: `${ex.id}-d${di}`, text: v.word, izon: v.word, english: v.word, isCorrect: false }));
+        options = [
+          { id: `${ex.id}-ok`, text: correctStr, izon: correctStr, english: correctStr, isCorrect: true },
+          ...distractors
+        ];
+      }
+
+      return {
+        ...ex,
+        type: mappedType,
+        originalType: ex.type,
+        dialect: exDialect,
+        wordId: vocabHit?.id || ex.id,
+        word: vocabHit?.word || correctStr,
+        howItSounds: vocabHit?.howItSounds || (ex as { howItSounds?: string }).howItSounds || '',
+        soundTip: vocabHit?.soundTip || '',
+        audioUrl: exAudio,
+        audioAvailable: Boolean(exAudio),
+        question: { english: ex.prompt, izon: ex.prompt },
+        wordTiles: tiles,
+        wordBank: tiles,
+        correctOrder: ex.correctAnswer ? ex.correctAnswer.split(/\s+/).filter(Boolean) : tiles,
+        options,
+        correctAnswer: correctStr,
+        culturalNote: l.culturalNotes?.[0] || null,
+        wordOrderTip
+      };
+    });
 
     return {
       _id: l.id,
       id: l.id,
+      lang: lessonLang,
+      dialect: lessonDialect,
       unitId: `unit-${l.unitIndex}`,
       unitTitle: l.unitTitle,
       order: idx + 1,
@@ -375,6 +695,9 @@ async function createAppServer() {
       points: 25,
       rewards: { points: 25 },
       vocabulary: mappedVocab,
+      proverb: matchedProverb,
+      wordOrderTip,
+      pronunciationRules: PRONUNCIATION_RULES,
       isUnlocked: true,
       progress: completedLessonsSet.has(l.id) ? 100 : 0,
       userProgress: {
@@ -389,9 +712,12 @@ async function createAppServer() {
           explanation: { english: g.explanation }
         })),
         grammarTips: l.grammarTips,
+        wordOrderTip,
+        proverb: matchedProverb,
         examples: l.examples.map((ex) => ({
           ...ex,
-          izon: ex.native
+          izon: ex.native,
+          dialect: cleanDialect((ex as { dialect?: string }).dialect ?? lessonDialect)
         })),
         culturalNotes: l.culturalNotes.map((note) =>
           typeof note === 'string'
@@ -486,13 +812,16 @@ async function createAppServer() {
     const lang = getRequestedLang(req);
     const category = typeof req.query.category === 'string' ? req.query.category : 'all';
     const q = typeof req.query.q === 'string' ? req.query.q : '';
-    const items = getVocabulary(lang, category, q);
+    const items = getEnrichedVocabulary(lang, category, q);
     const expoItems = items.map((item) => ({
       ...item,
       _id: item.id,
       izonWord: item.word,
       englishTranslation: item.english,
       pronunciation: item.howItSounds,
+      dialect: item.dialect,
+      audioUrl: item.audioUrl,
+      audioAvailable: item.audioAvailable,
       difficulty: 'beginner',
       isFavorite: favoriteVocabSet.has(item.id)
     }));
@@ -501,16 +830,17 @@ async function createAppServer() {
 
   app.get(['/api/vocabulary/stats', '/api/vocabulary/stats/overview'], (req, res) => {
     const lang = getRequestedLang(req);
-    const items = getVocabulary(lang, 'all', '');
+    const items = getEnrichedVocabulary(lang, 'all', '');
+    const withAudio = items.filter((i) => i.audioAvailable).length;
     res.json({
       success: true,
-      data: { total: items.length, mastered: completedLessonsSet.size * 4, learning: 12 }
+      data: { total: items.length, withAudio, missingAudio: items.length - withAudio, mastered: completedLessonsSet.size * 4, learning: 12 }
     });
   });
 
   app.get(['/api/vocabulary/daily-mix/personalized', '/api/vocabulary/word-of-day/featured', '/api/public/word-of-day'], (req, res) => {
     const lang = getRequestedLang(req);
-    const items = getVocabulary(lang, 'all', '').slice(0, 10);
+    const items = getEnrichedVocabulary(lang, 'all', '').slice(0, 10);
     res.json({
       success: true,
       data: items.map((item) => ({
@@ -539,20 +869,153 @@ async function createAppServer() {
 
   app.get(['/api/vocabulary/mastery/stats', '/api/vocabulary/review', '/api/vocabulary/suggestions/learning', '/api/vocabulary/recent', '/api/vocabulary/random/selection'], (req, res) => {
     const lang = getRequestedLang(req);
-    const items = getVocabulary(lang, 'all', '').slice(0, 12);
+    const items = getEnrichedVocabulary(lang, 'all', '').slice(0, 12);
     res.json({
       success: true,
       data: items.map((item) => ({ ...item, _id: item.id, izonWord: item.word, englishTranslation: item.english, pronunciation: item.howItSounds }))
     });
   });
 
-  app.post(['/api/vocabulary/mastery/update', '/api/vocabulary/mastery/batch-update', '/api/vocabulary/add', '/api/vocabulary/bulk', '/api/vocabulary/:id/report'], (_req, res) => {
+  // Community vocabulary additions go into moderation queue — NOT directly live
+  app.post('/api/vocabulary/add', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const word = String(body.word || body.izonWord || body.phrase || '').trim();
+    const english = String(body.english || body.englishTranslation || body.meaning || '').trim();
+    if (!word || !english) {
+      res.status(400).json({ success: false, message: 'Please provide both the native word and English meaning.' });
+      return;
+    }
+    const lang = String(body.languageCode || body.lang || getRequestedLang(req)).toUpperCase().startsWith('OGB') ? 'OGBIA' : 'IZON';
+    const id = `mod-vocab-${Date.now()}`;
+    const entry: ModerationItem = {
+      _id: id,
+      id,
+      kind: 'vocabulary',
+      status: 'pending',
+      languageCode: lang,
+      dialect: cleanDialect(body.dialect),
+      word,
+      english,
+      howItSounds: String(body.howItSounds || body.pronunciation || '').trim(),
+      contextNote: String(body.contextNote || body.example || 'Submitted for Content Studio review').trim(),
+      contributorName: String(body.contributorName || demoUser.username || 'Community Contributor').trim(),
+      createdAt: new Date().toISOString()
+    };
+    moderationQueue.unshift(entry);
+    res.status(201).json({
+      success: true,
+      queued: true,
+      status: 'pending',
+      message: 'Submitted to Content Studio for moderation before going live.',
+      data: entry
+    });
+  });
+
+  app.post(['/api/vocabulary/mastery/update', '/api/vocabulary/mastery/batch-update', '/api/vocabulary/bulk', '/api/vocabulary/:id/report'], (_req, res) => {
     res.json({ success: true, message: 'Updated' });
+  });
+
+  // Audio Coverage (top 200 core Izon items), Audio Requests, and Speaker Upload -> Moderation
+  app.get('/api/audio/coverage', (req, res) => {
+    const lang = getRequestedLang(req).startsWith('OGB') ? 'OGBIA' : 'IZON';
+    const items = buildPriorityAudioItems(lang);
+    const recorded = items.filter((i) => i.audioAvailable).length;
+    const missing = items.length - recorded;
+    const coveragePercent = items.length > 0 ? Math.round((recorded / items.length) * 100) : 0;
+    const izonTotal = buildPriorityAudioItems('IZON');
+    const ogbiaTotal = buildPriorityAudioItems('OGBIA');
+    res.json({
+      success: true,
+      data: {
+        lang,
+        total: items.length,
+        recorded,
+        missing,
+        coveragePercent,
+        summary: {
+          IZON: {
+            total: izonTotal.length,
+            recorded: izonTotal.filter((i) => i.audioAvailable).length,
+            missing: izonTotal.filter((i) => !i.audioAvailable).length
+          },
+          OGBIA: {
+            total: ogbiaTotal.length,
+            recorded: ogbiaTotal.filter((i) => i.audioAvailable).length,
+            missing: ogbiaTotal.filter((i) => !i.audioAvailable).length
+          }
+        },
+        items
+      }
+    });
+  });
+
+  app.post('/api/audio/request', (req, res) => {
+    const wordId = String(req.body?.wordId || '').trim();
+    const word = String(req.body?.word || '').trim();
+    const lang = String(req.body?.lang || getRequestedLang(req)).toUpperCase();
+    if (!wordId && !word) {
+      res.status(400).json({ success: false, message: 'Missing wordId or word for audio request.' });
+      return;
+    }
+    const key = wordId || `req-${word.toLowerCase()}`;
+    const existing = audioRequestsMap.get(key);
+    const record = {
+      wordId: key,
+      word: word || existing?.word || key,
+      lang,
+      count: (existing?.count || 0) + 1,
+      lastRequestedAt: new Date().toISOString()
+    };
+    audioRequestsMap.set(key, record);
+    res.json({ success: true, message: 'Audio request logged for native speakers.', data: record });
+  });
+
+  app.post('/api/upload/audio', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const word = String(body.word || '').trim();
+    const english = String(body.english || '').trim();
+    const wordId = String(body.wordId || '').trim() || undefined;
+    const rawUrl = String(body.audioUrl || body.audioDataUrl || body.uri || '').trim();
+    if (!word) {
+      res.status(400).json({ success: false, message: 'Please specify the word or phrase being recorded.' });
+      return;
+    }
+    // Accept safe http(s) URLs or audio data URLs only (block javascript: / arbitrary schemes)
+    const safeUrl =
+      rawUrl && (rawUrl.startsWith('data:audio/') || rawUrl.startsWith('https://') || rawUrl.startsWith('http://') || rawUrl.startsWith('/'))
+        ? rawUrl
+        : `data:audio/webm;base64,pending-${Date.now()}`;
+    const lang = String(body.lang || body.languageCode || getRequestedLang(req)).toUpperCase().startsWith('OGB') ? 'OGBIA' : 'IZON';
+    const id = `mod-audio-${Date.now()}`;
+    const entry: ModerationItem = {
+      _id: id,
+      id,
+      kind: 'audio',
+      status: 'pending',
+      languageCode: lang,
+      dialect: cleanDialect(body.dialect),
+      wordId,
+      word,
+      english,
+      howItSounds: String(body.howItSounds || '').trim(),
+      contextNote: String(body.note || body.contextNote || 'Native speaker audio recording pending review').trim(),
+      audioUrl: safeUrl,
+      contributorName: String(body.contributorName || demoUser.username || 'Native Speaker').trim(),
+      createdAt: new Date().toISOString()
+    };
+    moderationQueue.unshift(entry);
+    res.status(201).json({
+      success: true,
+      queued: true,
+      status: 'pending',
+      message: 'Recording submitted to Content Studio for admin approval.',
+      data: entry
+    });
   });
 
   app.get(['/api/vocabulary/category/:category', '/api/public/vocabulary/category/:category'], (req, res) => {
     const lang = getRequestedLang(req);
-    const items = getVocabulary(lang, String(req.params.category || 'all'), '');
+    const items = getEnrichedVocabulary(lang, String(req.params.category || 'all'), '');
     res.json({
       success: true,
       data: items.map((item) => ({ ...item, _id: item.id, izonWord: item.word, englishTranslation: item.english, pronunciation: item.howItSounds }))
@@ -568,8 +1031,8 @@ async function createAppServer() {
 
   app.get('/api/vocabulary/:id', (req, res) => {
     const lang = getRequestedLang(req);
-    const all = getVocabulary(lang, 'all', '');
-    const found = all.find((w) => w.id === req.params.id) || all[0];
+    const all = [...getEnrichedVocabulary(lang, 'all', ''), ...getEnrichedVocabulary(lang === 'IZON' ? 'OGBIA' : 'IZON', 'all', '')];
+    const found = all.find((w) => w.id === req.params.id) || getEnrichedVocabulary(lang, 'all', '')[0];
     if (!found) {
       res.status(404).json({ success: false, message: 'Word not found' });
       return;
@@ -728,13 +1191,86 @@ async function createAppServer() {
     res.json({ success: true, data: [] });
   });
 
-  app.get(['/api/community/contributions/me', '/api/community/contributions/pending'], (_req, res) => {
-    res.json({ success: true, data: [] });
+  app.get('/api/community/contributions/me', (_req, res) => {
+    res.json({ success: true, data: moderationQueue.filter((m) => m.contributorName === demoUser.username) });
   });
 
-  app.post(['/api/community/contributions/:id/review'], (_req, res) => {
-    res.json({ success: true, message: 'Contribution reviewed' });
+  app.get('/api/community/contributions/pending', (_req, res) => {
+    res.json({ success: true, data: moderationQueue.filter((m) => m.status === 'pending') });
   });
+
+  const handleModeration = (req: express.Request, res: express.Response) => {
+    const id = String(req.params.id || '');
+    const body = (req.body || {}) as { action?: string; status?: string; dialect?: string; publishToLive?: boolean };
+    const rawAction = String(body.action || body.status || 'approve').toLowerCase();
+    const item = moderationQueue.find((m) => m.id === id || m._id === id);
+    if (!item) {
+      res.status(404).json({ success: false, message: 'Moderation item not found.' });
+      return;
+    }
+    const taggedDialect = cleanDialect(body.dialect) ?? item.dialect;
+    item.dialect = taggedDialect;
+    item.reviewedAt = new Date().toISOString();
+
+    if (rawAction === 'reject' || rawAction === 'rejected') {
+      item.status = 'rejected';
+      res.json({ success: true, message: 'Item rejected.', data: item });
+      return;
+    }
+
+    item.status = 'approved';
+    const shouldPublish = body.publishToLive !== false;
+    if (shouldPublish) {
+      item.publishedToLive = true;
+      if (item.kind === 'audio' && item.audioUrl) {
+        const targetId = item.wordId || (() => {
+          const hit = getVocabulary(item.languageCode, 'all', '').find(
+            (v) => v.word.toLowerCase() === item.word.toLowerCase()
+          );
+          return hit?.id || `live-aud-${item.id}`;
+        })();
+        audioRecordingsMap.set(targetId, {
+          url: item.audioUrl,
+          dialect: taggedDialect,
+          uploadedBy: item.contributorName,
+          approvedAt: item.reviewedAt
+        });
+      }
+      if (item.kind === 'vocabulary' || item.kind === 'phrase') {
+        const normLang = item.languageCode.toUpperCase().startsWith('OGB') ? 'OGBIA' : 'IZON';
+        const liveId = `live-${item.id}`;
+        if (!approvedLiveVocab.some((v) => v.id === liveId)) {
+          approvedLiveVocab.unshift({
+            id: liveId,
+            word: item.word,
+            english: item.english,
+            howItSounds: item.howItSounds,
+            category: 'community',
+            dialect: taggedDialect,
+            example: item.word,
+            exampleEnglish: item.english,
+            lang: normLang,
+            audioUrl: item.audioUrl
+          });
+        }
+        if (item.audioUrl) {
+          audioRecordingsMap.set(liveId, {
+            url: item.audioUrl,
+            dialect: taggedDialect,
+            uploadedBy: item.contributorName,
+            approvedAt: item.reviewedAt
+          });
+        }
+      }
+    }
+    res.json({
+      success: true,
+      message: shouldPublish ? 'Approved and published to live content.' : 'Approved (not yet published).',
+      data: item
+    });
+  };
+
+  app.post(['/api/community/contributions/:id/review'], handleModeration);
 
   app.get('/api/community/discussions/:id', (req, res) => {
     res.json({
@@ -1149,14 +1685,20 @@ async function createAppServer() {
 
   app.get(['/api/offline-phrasebook', '/offline-phrasebook'], (req, res) => {
     const lang = typeof req.query.lang === 'string' ? req.query.lang.toUpperCase() : 'IZON';
-    const langLabel = lang.startsWith('OGB') ? 'Ogbia' : 'Izon';
-    const vocabItems = getVocabulary(lang, 'all', '').slice(0, 120);
-    const { proverbs } = getCultureData(lang);
-    const esc = (s: string) =>
+    const langCode = lang.startsWith('OGB') ? 'OGBIA' : 'IZON';
+    const langLabel = langCode === 'OGBIA' ? 'Ogbia' : 'Izon';
+    const vocabItems = getEnrichedVocabulary(langCode, 'all', '').slice(0, 160);
+    const { proverbs, stories } = getCultureData(langCode);
+    const wordOrderNote =
+      langCode === 'OGBIA'
+        ? 'Ogbia typically uses Subject · Verb · Object word order, much like English (e.g. "I drink water").'
+        : 'Izon often places verbs and polite markers at the end of the phrase (Subject · Object · Verb).';
+    const esc = (s: unknown) =>
       String(s || '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
 
     const html = `<!doctype html>
 <html lang="en">
@@ -1165,28 +1707,53 @@ async function createAppServer() {
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>Lorek Offline Phrasebook — ${esc(langLabel)}</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; color: #112219; background: #f7f9f7; line-height: 1.5; }
-  h1 { color: #1a4c2e; }
+  body { font-family: system-ui, -apple-system, sans-serif; max-width: 860px; margin: 2rem auto; padding: 0 1rem 3rem; color: #112219; background: #f7f9f7; line-height: 1.5; }
+  h1 { color: #1a4c2e; margin-bottom: 0.25rem; }
+  h2 { color: #1a4c2e; border-bottom: 2px solid #dce5df; padding-bottom: 0.3rem; margin-top: 1.75rem; }
+  .meta { color: #4b5563; font-size: 0.92rem; margin-bottom: 1.25rem; }
   .card { background: #fff; border: 1px solid #dce5df; border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
-  .word { font-size: 1.15rem; font-weight: 700; }
-  .sound { color: #b45309; font-size: 0.9rem; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .word { font-size: 1.12rem; font-weight: 700; color: #112219; }
+  .dialect { background: #e6f4ea; color: #1a4c2e; font-size: 0.78rem; font-weight: 600; padding: 2px 8px; border-radius: 99px; }
+  .sound { color: #b45309; font-size: 0.9rem; margin-top: 2px; }
+  .note { color: #374151; font-size: 0.88rem; margin-top: 4px; }
+  .tip { background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+  @media print { body { background: #fff; } .card { break-inside: avoid; } }
 </style>
 </head>
 <body>
   <h1>Lorek Offline Phrasebook — ${esc(langLabel)}</h1>
-  <p>Works anywhere without internet. Print or open in any browser.</p>
-  <h2>Proverbs</h2>
-  ${proverbs
+  <p class="meta">Offline-ready Niger Delta heritage guide. Save this file, print it, or share it via WhatsApp — no internet required.</p>
+
+  <h2>Plain-English Pronunciation Guide (gb, kp, Vowels &amp; Tones)</h2>
+  <div class="tip"><strong>Vowel Tones:</strong> ${esc(langLabel)} is tonal. Speak unmarked syllables softly and steadily; lift gently on accented syllables (´). Pronounce <strong>gb</strong> and <strong>kp</strong> as one unified beat, never two separate letters.</div>
+  ${PRONUNCIATION_RULES.map(
+    (r) =>
+      `<div class="card"><div class="top"><span class="word">${esc(r.symbol)} — ${esc(r.name)}</span></div><div class="sound">${esc(r.soundsLike)}</div><div class="note">${esc(r.mouthTip)} Example: <strong>${esc(r.exampleWord)}</strong> (${esc(r.exampleSoundsLike)}) — ${esc(r.exampleMeaning)}</div></div>`
+  ).join('\n')}
+
+  <h2>Word Order &amp; Cultural Notes</h2>
+  <div class="tip"><strong>Word Order Tip:</strong> ${esc(wordOrderNote)}</div>
+  ${stories
     .map(
-      (p) =>
-        `<div class="card"><div class="word">“${esc(p.native)}”</div><div class="sound">Say: ${esc(p.howItSounds)}</div><div><strong>Meaning:</strong> ${esc(p.meaning)}</div></div>`
+      (s) =>
+        `<div class="card"><div class="word">${esc(s.title)}</div><div class="note"><strong>${esc(s.summary)}</strong> ${esc(s.details)}</div></div>`
     )
     .join('\n')}
-  <h2>Everyday Words & Phrases</h2>
+
+  <h2>Proverbs &amp; Wisdom</h2>
+  ${proverbs
+    .map((p) => {
+      const pDialect = cleanDialect((p as { dialect?: string }).dialect);
+      return `<div class="card"><div class="top"><span class="word">“${esc(p.native)}”</span>${pDialect ? `<span class="dialect">${esc(pDialect)}</span>` : ''}</div><div class="sound">Say: ${esc(p.howItSounds)}</div><div class="note"><strong>Meaning:</strong> ${esc(p.meaning)}${p.whenToUse ? ` · <em>When to use:</em> ${esc(p.whenToUse)}` : ''}</div></div>`;
+    })
+    .join('\n')}
+
+  <h2>Core Words &amp; Everyday Phrases (${vocabItems.length})</h2>
   ${vocabItems
     .map(
       (v) =>
-        `<div class="card"><div class="word">${esc(v.word)} — ${esc(v.english)}</div><div class="sound">Say: ${esc(v.howItSounds)}</div></div>`
+        `<div class="card"><div class="top"><span class="word">${esc(v.word)} — ${esc(v.english)}</span>${v.dialect ? `<span class="dialect">${esc(v.dialect)}</span>` : ''}</div><div class="sound">Say: ${esc(v.howItSounds)}</div>${v.soundTip ? `<div class="note">Tip: ${esc(v.soundTip)}</div>` : ''}${v.example ? `<div class="note"><em>Example:</em> ${esc(v.example)} — ${esc(v.exampleEnglish || '')}</div>` : ''}</div>`
     )
     .join('\n')}
 </body>
@@ -1365,6 +1932,7 @@ async function createAppServer() {
   app.post('/api/contributions', (req, res) => {
     const body = (req.body || {}) as {
       languageCode?: string;
+      dialect?: string;
       phrase?: string;
       englishMeaning?: string;
       howItSounds?: string;
@@ -1377,16 +1945,42 @@ async function createAppServer() {
       return;
     }
 
+    const langCode = (body.languageCode || 'EPIE').toUpperCase();
     const saved = addContribution({
-      languageCode: (body.languageCode || 'EPIE').toUpperCase(),
+      languageCode: langCode,
       phrase: body.phrase.trim(),
       englishMeaning: body.englishMeaning.trim(),
       howItSounds: (body.howItSounds || '').trim(),
-      contextNote: (body.contextNote || 'Shared by a community learner').trim(),
+      contextNote: (body.contextNote || 'Shared by a community learner (pending moderation)').trim(),
       contributorName: (body.contributorName || 'Heritage Learner').trim()
     });
 
-    res.status(201).json({ contribution: saved });
+    // Always route community contributions into ContentStudio moderation queue — not directly live in lessons/vocab
+    const modId = `mod-contrib-${Date.now()}`;
+    const modEntry: ModerationItem = {
+      _id: modId,
+      id: modId,
+      kind: 'phrase',
+      status: 'pending',
+      languageCode: langCode,
+      dialect: cleanDialect(body.dialect),
+      word: saved.phrase,
+      english: saved.englishMeaning,
+      howItSounds: saved.howItSounds,
+      contextNote: saved.contextNote,
+      contributorName: saved.contributorName,
+      createdAt: saved.createdAt
+    };
+    moderationQueue.unshift(modEntry);
+
+    res.status(201).json({
+      success: true,
+      queued: true,
+      status: 'pending',
+      message: 'Submitted to Content Studio for moderation review.',
+      contribution: saved,
+      moderationItem: modEntry
+    });
   });
 
   app.get('/api/culture/proverbs/stats', (_req, res) => {
@@ -1426,18 +2020,49 @@ async function createAppServer() {
   });
 
   app.get('/api/admin/dashboard', (_req, res) => {
+    const pendingCount = moderationQueue.filter((m) => m.status === 'pending').length;
+    const izonPriority = buildPriorityAudioItems('IZON');
     res.json({
       success: true,
       data: {
         totalUsers: 142,
         activeToday: 38,
-        totalLessons: 64,
-        languagesCount: LANGUAGES_META.length
+        totalLessons: getCurriculum('IZON').flatMap((u) => u.lessons).length + getCurriculum('OGBIA').flatMap((u) => u.lessons).length,
+        languagesCount: LANGUAGES_META.length,
+        pendingModeration: pendingCount,
+        izonAudioCoverage: {
+          total: izonPriority.length,
+          recorded: izonPriority.filter((i) => i.audioAvailable).length,
+          missing: izonPriority.filter((i) => !i.audioAvailable).length
+        }
       }
     });
   });
 
-  app.get(['/api/admin/users', '/api/admin/content/stats', '/api/admin/content/pending', '/api/admin/contributions/pending', '/api/admin/knowledge', '/api/admin/analytics', '/api/admin/users/contributors/top'], (_req, res) => {
+  app.get(['/api/admin/content/pending', '/api/admin/contributions/pending'], (_req, res) => {
+    res.json({ success: true, data: moderationQueue.filter((m) => m.status === 'pending') });
+  });
+
+  app.get('/api/admin/pending-audio', (_req, res) => {
+    res.json({ success: true, data: moderationQueue.filter((m) => m.kind === 'audio' && m.status === 'pending') });
+  });
+
+  app.post('/api/admin/content/moderate/:id', handleModeration);
+
+  app.get('/api/admin/content/stats', (_req, res) => {
+    res.json({
+      success: true,
+      data: {
+        pending: moderationQueue.filter((m) => m.status === 'pending').length,
+        approved: moderationQueue.filter((m) => m.status === 'approved').length,
+        rejected: moderationQueue.filter((m) => m.status === 'rejected').length,
+        liveAudioCount: audioRecordingsMap.size,
+        requestedAudioCount: audioRequestsMap.size
+      }
+    });
+  });
+
+  app.get(['/api/admin/users', '/api/admin/knowledge', '/api/admin/analytics', '/api/admin/users/contributors/top'], (_req, res) => {
     res.json({ success: true, data: [] });
   });
 

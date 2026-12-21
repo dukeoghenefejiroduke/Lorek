@@ -13,11 +13,10 @@ import {
   Alert,
   ScrollView,
 } from 'react-native';
-  import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons, MaterialIcons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 import haptics from '../utils/haptics';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -79,6 +78,7 @@ import AchievementScreen from '../screens/AchievementScreen';
 import RemindersScreen from '../screens/RemindersScreen';
 import VocabularyDetailScreen from '../screens/vocabulary/VocabularyDetailScreen';
 import SpeakerUploadScreen from '../screens/speaker/SpeakerUploadScreen';
+import ContentStudioScreen from '../screens/admin/ContentStudioScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -947,6 +947,7 @@ export default function AppNavigator() {
 
       <Stack.Screen name="Premium" component={PremiumScreen} options={{ headerShown: false }}/>
       <Stack.Screen name="SpeakerUpload" component={SpeakerUploadScreen} options={{ headerShown: false }}/>
+      <Stack.Screen name="ContentStudio" component={ContentStudioScreen} options={{ headerShown: true, title: 'Content Studio' }}/>
 
       </Stack.Group>
 

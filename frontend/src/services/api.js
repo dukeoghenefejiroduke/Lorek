@@ -720,9 +720,16 @@ export const adminAPI = {  // Dashboard
   createUnit: (data) => api.post('/admin/content/units', data),
   getContentStats: () => api.get('/admin/content/stats'),
   getPendingContent: () => api.get('/admin/content/pending'),
-  moderateContent: (id, action) => api.post(`/admin/content/moderate/${id}`, { action }),
+  getPendingAudio: () => api.get('/admin/pending-audio'),
+  moderateContent: (id, actionOrPayload) => {
+    const payload = typeof actionOrPayload === 'string' ? { action: actionOrPayload } : (actionOrPayload || {});
+    return api.post(`/admin/content/moderate/${id}`, payload);
+  },
   getPendingContributions: () => api.get('/admin/contributions/pending'),
-  moderateContribution: (id, action) => api.post(`/admin/content/moderate/${id}`, { action }),
+  moderateContribution: (id, actionOrPayload) => {
+    const payload = typeof actionOrPayload === 'string' ? { action: actionOrPayload } : (actionOrPayload || {});
+    return api.post(`/admin/content/moderate/${id}`, payload);
+  },
   
   // KnowledgeBase
   getKnowledge: () => api.get('/admin/knowledge'),
@@ -956,6 +963,14 @@ export const apiUtils = {
     pendingRequests.clear();
     pendingGetRequests.clear();
   },
+};
+
+// --- AUDIO COVERAGE & SPEAKER UPLOAD API ---
+export const audioAPI = {
+  getCoverage: async () => api.get('/audio/coverage', { headers: await getLanguageHeaders() }),
+  requestAudio: async (data) => api.post('/audio/request', data, { headers: await getLanguageHeaders() }),
+  uploadAudio: async (data) => api.post('/upload/audio', data, { headers: await getLanguageHeaders() }),
+  submitContribution: async (data) => api.post('/contributions', data, { headers: await getLanguageHeaders() }),
 };
 
 export default api;
