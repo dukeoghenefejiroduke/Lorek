@@ -4,33 +4,86 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Achievement Unlocked | Lorek</title>
+    <link rel="icon" href="/favicon.ico">
+    <meta name="theme-color" content="#1a4c2e">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: linear-gradient(135deg, #0f291a 0%, #1a4c2e 45%, #2e7d32 100%);
+            color: #fff;
+            line-height: 1.6;
+        }
+        header {
+            background: rgba(15, 41, 26, 0.9);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+            padding: 1rem 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        header a { color: #FFD700; text-decoration: none; font-weight: 700; font-size: 0.95rem; }
+        header h1 { margin: 0; font-size: 1.25rem; font-weight: 800; color: #fff; }
+        main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 2rem 1.25rem; }
+        .container {
+            width: 100%;
+            max-width: 460px;
+            background: #fff;
+            color: #112219;
+            border-radius: 20px;
+            padding: 2.25rem 2rem;
+            text-align: center;
+            box-shadow: 0 20px 45px rgba(0, 0, 0, 0.28);
+        }
+        .btn {
+            display: inline-block;
+            margin-top: 1.25rem;
+            background: #1a4c2e;
+            color: #fff;
+            text-decoration: none;
+            font-weight: 700;
+            padding: 12px 24px;
+            border-radius: 12px;
+        }
+        .btn:hover { background: #143c24; }
+        footer {
+            background: #0b1f13;
+            color: rgba(255, 255, 255, 0.65);
+            text-align: center;
+            padding: 1.25rem;
+            font-size: 0.85rem;
+        }
+    </style>
 </head>
 <body>
     <header>
-        <h1>Lorek Language App</h1>
+        <h1>🌿 Lorek</h1>
+        <a href="/">Home</a>
     </header>
-
-    <main class="container">
-        <div id="badge-icon" style="font-size: 64px; margin-bottom: 15px;">🏆</div>
-        <h1 id="achievement-title" style="color: #2e7d32; font-size: 1.5rem; margin-bottom: 10px;">Achievement Unlocked!</h1>
-        <p id="achievement-desc">Congratulations on reaching a new milestone in Izon Language Learning with Lorek.</p>
-        <a href="index.html" class="btn">Open Lorek App</a>
+    <main>
+        <div class="container">
+            <div id="badge-icon" style="font-size: 64px; margin-bottom: 12px;">🏆</div>
+            <h2 id="achievement-title" style="color: #1a4c2e; font-size: 1.6rem; margin: 0 0 10px;">Achievement Unlocked!</h2>
+            <p id="achievement-desc" style="color: #4b5563; margin: 0;">Congratulations on reaching a new milestone in Izon &amp; Ogbia Language Learning with Lorek.</p>
+            <a href="/app" class="btn">Open Lorek App</a>
+        </div>
     </main>
-
     <footer>
-        <p>&copy; 2026 Lorek App. All rights reserved.</p>
+        <p>&copy; 2026 Lorek Language App. All rights reserved.</p>
     </footer>
-
     <script>
         if (window.location.hash) {
             const hashParams = new URLSearchParams(window.location.hash.substring(1));
             const name = hashParams.get('name');
             const desc = hashParams.get('desc');
             const icon = hashParams.get('icon');
-
-            if (name) document.getElementById('achievement-title').innerText = decodeURIComponent(name);
-            if (desc) document.getElementById('achievement-desc').innerText = decodeURIComponent(desc);
-            if (icon) document.getElementById('badge-icon').innerText = decodeURIComponent(icon);
+            if (name) document.getElementById('achievement-title').textContent = name;
+            if (desc) document.getElementById('achievement-desc').textContent = desc;
+            if (icon) document.getElementById('badge-icon').textContent = icon;
         }
     </script>
 </body>

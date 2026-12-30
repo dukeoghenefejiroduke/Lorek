@@ -128,7 +128,7 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <p className="text-xs font-medium uppercase tracking-wide text-[#B45309] dark:text-[#FBBF24]">
-                          {item.category} · {item.dialect}
+                          {item.dialect ? `${item.category} · ${item.dialect}` : item.category}
                         </p>
                         <h3 className="mt-1 text-xl font-semibold text-[#112219] dark:text-[#EDF4EF]">
                           {item.word}

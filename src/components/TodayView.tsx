@@ -232,14 +232,14 @@ export const TodayView: React.FC<TodayViewProps> = ({
       </section>
 
       {/* 4-Column Flat Metric Strip */}
-      <section className="grid grid-cols-2 divide-y divide-[#DCE5DF] overflow-hidden rounded-xl border border-[#DCE5DF] bg-[#FFFFFF] sm:grid-cols-4 sm:divide-x sm:divide-y-0 dark:divide-[#24382D] dark:border-[#24382D] dark:bg-[#14221B]">
-        <div className="p-4 sm:p-5">
+      <section className="grid grid-cols-2 overflow-hidden rounded-xl border border-[#DCE5DF] bg-[#FFFFFF] sm:grid-cols-4 dark:border-[#24382D] dark:bg-[#14221B]">
+        <div className="border-b border-r border-[#DCE5DF] p-4 sm:border-b-0 sm:p-5 dark:border-[#24382D]">
           <p className="text-xs font-medium text-[#52635A] dark:text-[#9BB0A3]">Words Practiced</p>
           <p className="mt-1 font-mono-num text-2xl font-semibold text-[#112219] dark:text-[#EDF4EF]">
             {progress.learnedWords.length}
           </p>
         </div>
-        <div className="p-4 sm:p-5">
+        <div className="border-b border-[#DCE5DF] p-4 sm:border-b-0 sm:border-r sm:p-5 dark:border-[#24382D]">
           <p className="text-xs font-medium text-[#52635A] dark:text-[#9BB0A3]">
             Lessons Done ({activeLang === 'OGBIA' ? 'Ogbia' : 'Izon'})
           </p>
@@ -247,7 +247,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
             {completedInLang} / {allLessons.length}
           </p>
         </div>
-        <div className="p-4 sm:p-5">
+        <div className="border-r border-[#DCE5DF] p-4 sm:p-5 dark:border-[#24382D]">
           <p className="text-xs font-medium text-[#52635A] dark:text-[#9BB0A3]">Daily Streak</p>
           <p className="mt-1 font-mono-num text-2xl font-semibold text-[#1B5E3A] dark:text-[#34D399]">
             {progress.streakDays} {progress.streakDays === 1 ? 'day' : 'days'}
@@ -284,7 +284,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-medium uppercase tracking-wide text-[#B45309] dark:text-[#FBBF24]">
-                    {currentCard.category} · {currentCard.dialect}
+                    {currentCard.dialect ? `${currentCard.category} · ${currentCard.dialect}` : currentCard.category}
                   </p>
                   <p className="mt-2 font-display text-3xl font-semibold text-[#112219] dark:text-[#EDF4EF]">
                     {currentCard.word}

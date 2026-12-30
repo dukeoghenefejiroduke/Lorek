@@ -19,6 +19,15 @@
             --gray: #4b5563;
         }
 
+        *, *::before, *::after {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            overflow-x: hidden;
+            max-width: 100%;
+        }
+
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
             margin: 0;
@@ -214,8 +223,8 @@
 
         .features-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-            gap: 2rem;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+            gap: 1.5rem;
         }
 
         .feature-box {
@@ -418,10 +427,54 @@
             color: var(--gold);
         }
 
+        .mobile-cta {
+            display: none;
+            background: linear-gradient(135deg, #FFD700 0%, #FFA000 100%);
+            color: #111827;
+            font-weight: 800;
+            font-size: 0.85rem;
+            padding: 8px 14px;
+            border-radius: 10px;
+            text-decoration: none;
+            white-space: nowrap;
+        }
+
+        .culture-panel {
+            background: rgba(0, 0, 0, 0.15);
+            padding: 3rem 1.5rem;
+            border-radius: 24px;
+            margin-top: 4rem;
+        }
+
+        .culture-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+            gap: 1.25rem;
+            margin-top: 2rem;
+        }
+
+        .culture-card {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 1.75rem;
+            border-radius: 16px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            min-width: 0;
+        }
+
         @media (max-width: 768px) {
-            .hero h2 { font-size: 2.4rem; }
-            .stats-section { flex-direction: column; gap: 1.5rem; text-align: center; }
+            header { padding: 1rem 1.25rem; }
+            .hero { padding: 3.25rem 1.25rem 2rem; }
+            .hero h2 { font-size: 2.15rem; }
+            .hero p { font-size: 1.05rem; }
+            .section-container { padding: 0 1.25rem; margin: 3rem auto; }
+            .section-title { font-size: 1.9rem; }
+            .stats-section { flex-direction: column; gap: 1.25rem; text-align: center; padding: 1.5rem; margin: 2rem auto; }
+            .download-banner { padding: 2.5rem 1.25rem; margin: 2.5rem 1.25rem; }
+            .download-banner h3 { font-size: 1.7rem; }
+            .feature-box { padding: 1.75rem; }
+            .btn-launch, .btn-download { width: 100%; max-width: 320px; text-align: center; padding: 14px 20px; font-size: 1rem; }
             .nav-links { display: none; }
+            .mobile-cta { display: inline-block; }
         }
     </style>
 </head>
@@ -437,6 +490,7 @@
             <a href="#download">Download App</a>
             <a href="/app" style="color: var(--gold); font-weight: 700;">Launch Web App →</a>
         </div>
+        <a href="/app" class="mobile-cta">Launch App →</a>
     </header>
 
     <main>
@@ -505,17 +559,17 @@
             </div>
         </div>
 
-        <div id="culture" class="section-container" style="background: rgba(0,0,0,0.15); padding: 4rem 2rem; border-radius: 30px; margin-top: 4rem;">
+        <div id="culture" class="section-container culture-panel">
             <div class="section-title">Preserving Heritage Through Technology</div>
             <div class="section-subtitle">Language is more than vocabulary — it's identity, history, and connection. Lorek bridges modern digital learning with indigenous preservation.</div>
-            <div style="display: flex; justify-content: center; gap: 2rem; flex-wrap: wrap; margin-top: 2rem;">
-                <div style="flex: 1; min-width: 280px; max-width: 450px; background: rgba(255,255,255,0.05); padding: 2rem; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);">
+            <div class="culture-cards">
+                <div class="culture-card">
                     <h4 style="color: var(--gold); margin-top:0; font-size: 1.2rem;">🌟 Offline & Cloud Sync</h4>
-                    <p style="color: rgba(255,255,255,0.7); font-size: 0.95rem;">Study anytime, anywhere. Your progress, streaks, and review data sync seamlessly across your phone, tablet, and web browser.</p>
+                    <p style="color: rgba(255,255,255,0.78); font-size: 0.95rem;">Study anytime, anywhere. Your progress, streaks, and review data sync seamlessly across your phone, tablet, and web browser.</p>
                 </div>
-                <div style="flex: 1; min-width: 280px; max-width: 450px; background: rgba(255,255,255,0.05); padding: 2rem; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);">
+                <div class="culture-card">
                     <h4 style="color: var(--gold); margin-top:0; font-size: 1.2rem;">🔒 Secure & Private</h4>
-                    <p style="color: rgba(255,255,255,0.7); font-size: 0.95rem;">Your account and data are protected with industry-standard JWT authentication, secure password resets, and email verification.</p>
+                    <p style="color: rgba(255,255,255,0.78); font-size: 0.95rem;">Your account and data are protected with industry-standard JWT authentication, secure password resets, and email verification.</p>
                 </div>
             </div>
         </div>

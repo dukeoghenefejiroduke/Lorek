@@ -4,61 +4,141 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Email Verification | Lorek</title>
+    <link rel="icon" href="/favicon.ico">
+    <meta name="theme-color" content="#1a4c2e">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            background: linear-gradient(135deg, #0f291a 0%, #1a4c2e 45%, #2e7d32 100%);
+            color: #fff;
+            line-height: 1.6;
+        }
+        header {
+            background: rgba(15, 41, 26, 0.9);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+            padding: 1rem 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        header a { color: #FFD700; text-decoration: none; font-weight: 700; font-size: 0.95rem; }
+        header h1 { margin: 0; font-size: 1.25rem; font-weight: 800; color: #fff; }
+        main {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem 1.25rem;
+        }
+        .verification-container {
+            width: 100%;
+            max-width: 460px;
+            background: #fff;
+            color: #112219;
+            border-radius: 20px;
+            padding: 2rem;
+            text-align: center;
+            box-shadow: 0 20px 45px rgba(0, 0, 0, 0.28);
+        }
+        .verification-container h2 { margin: 0 0 0.75rem; font-size: 1.6rem; color: #1a4c2e; }
+        .status-message { font-size: 0.98rem; color: #374151; margin: 1rem 0; }
+        .status-ok { color: #1b5e20; font-weight: 700; }
+        .status-err { color: #c62828; font-weight: 700; }
+        .spinner {
+            width: 36px;
+            height: 36px;
+            margin: 1rem auto;
+            border: 4px solid #dce5df;
+            border-top-color: #1a4c2e;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .btn {
+            display: inline-block;
+            margin-top: 1rem;
+            background: #1a4c2e;
+            color: #fff;
+            text-decoration: none;
+            font-weight: 700;
+            padding: 12px 22px;
+            border-radius: 12px;
+        }
+        .btn:hover { background: #143c24; }
+        footer {
+            background: #0b1f13;
+            color: rgba(255, 255, 255, 0.65);
+            text-align: center;
+            padding: 1.25rem;
+            font-size: 0.85rem;
+        }
+    </style>
 </head>
 <body>
     <header>
-        <h1>Lorek Language App</h1>
+        <h1>🌿 Lorek</h1>
+        <a href="/app">Open App →</a>
     </header>
 
-    <main class="verification-container">
-        <h1>Email Verification</h1>
-        <div id="status" class="status-message">Verifying your account...</div>
-        <div id="spinner" class="spinner"></div>
+    <main>
+        <div class="verification-container">
+            <div style="font-size: 48px; margin-bottom: 8px;">✉️</div>
+            <h2>Email Verification</h2>
+            <div id="status" class="status-message">Verifying your account...</div>
+            <div id="spinner" class="spinner" aria-label="Loading"></div>
+            <a href="/app" class="btn">Continue to Lorek App</a>
+        </div>
     </main>
 
     <footer>
-        <p>&copy; 2026 Lorek App. All rights reserved.</p>
+        <p>&copy; 2026 Lorek Language App. All rights reserved.</p>
     </footer>
 
     <script>
+        function setStatus(label, message, isError) {
+            const statusDiv = document.getElementById('status');
+            statusDiv.textContent = '';
+            const span = document.createElement('span');
+            span.className = isError ? 'status-err' : 'status-ok';
+            span.textContent = label + ' ';
+            statusDiv.appendChild(span);
+            statusDiv.appendChild(document.createTextNode(message));
+        }
+
         async function verifyEmail() {
-            let urlParams = new URLSearchParams(window.location.search);
+            const urlParams = new URLSearchParams(window.location.search);
             let token = urlParams.get('token');
-            
             if (!token && window.location.hash) {
                 const hashParams = new URLSearchParams(window.location.hash.substring(1));
                 token = hashParams.get('token');
             }
-            
-            const statusDiv = document.getElementById('status');
             const spinner = document.getElementById('spinner');
 
             if (!token) {
-                statusDiv.innerHTML = '<span style="color: #d32f2f; font-weight: bold;">Error:</span> No verification token found in URL.';
+                setStatus('Error:', 'No verification token found in URL.', true);
                 spinner.style.display = 'none';
                 return;
             }
 
-            const API_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' 
-                ? 'http://localhost:5000/api' 
-                : 'https://lorek.onrender.com/api';
-
             try {
-                const response = await fetch(`${API_URL}/auth/verify-email`, {
+                const response = await fetch('/api/auth/verify-email', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ token })
                 });
-
                 const data = await response.json();
-
                 if (response.ok && data.success) {
-                    statusDiv.innerHTML = '<span style="color: #2e7d32; font-weight: bold;">Success!</span> Your email has been verified. You can now log in to the app.';
+                    setStatus('Success!', 'Your email has been verified. You can now log in to the app.', false);
                 } else {
-                    statusDiv.innerHTML = '<span style="color: #d32f2f; font-weight: bold;">Error:</span> ' + (data.error || 'Verification failed.');
+                    setStatus('Error:', data.error || data.message || 'Verification failed.', true);
                 }
             } catch (error) {
-                statusDiv.innerHTML = '<span style="color: #d32f2f; font-weight: bold;">Error:</span> Could not connect to the server. (' + error.message + ')';
+                setStatus('Error:', 'Could not connect to the server. (' + error.message + ')', true);
             } finally {
                 spinner.style.display = 'none';
             }
