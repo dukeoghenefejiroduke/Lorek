@@ -142,6 +142,59 @@ async function createAppServer() {
     }
   ];
 
+  // Stateful runtime stores for admin, community, knowledge, and version endpoints
+  const appVersionConfig = {
+    latestVersion: '1.0.0',
+    version: '1.0.0',
+    minSupportedVersion: '1.0.0',
+    updateUrl: '/app'
+  };
+  const customLessons: Array<Record<string, unknown> & { id: string; _id: string; status: string; lang: string }> = [];
+  const publishedLessonIds = new Set<string>();
+  const verifiedVocabIds = new Set<string>();
+  const deletedVocabIds = new Set<string>();
+  const vocabEditsMap = new Map<string, Record<string, unknown>>();
+  const knowledgeItems: Array<{ _id: string; id: string; text: string; category: string; createdAt: string; updatedAt?: string }> = [];
+  const contentHierarchyExtra: Array<{ id: string; kind: 'course' | 'section' | 'unit'; title: string; parentId?: string; lang: string; createdAt: string }> = [];
+  interface CommunityReply {
+    _id: string;
+    id: string;
+    content: string;
+    author: { username: string };
+    likesCount: number;
+    createdAt: string;
+  }
+  interface CommunityPost {
+    _id: string;
+    id: string;
+    user: { username: string };
+    author: { username: string };
+    title: string;
+    content: string;
+    likesCount: number;
+    pinned?: boolean;
+    reported?: boolean;
+    replies: CommunityReply[];
+    createdAt: string;
+  }
+  const communityPosts: CommunityPost[] = [];
+  const adminUsersStore = new Map<string, Record<string, unknown> & { id: string; _id: string; username: string; email: string; role: string }>();
+  const ensureDemoUserStored = () => {
+    if (!adminUsersStore.has('user-demo-1')) {
+      adminUsersStore.set('user-demo-1', {
+        id: 'user-demo-1',
+        _id: 'user-demo-1',
+        username: demoUser.username || 'LorekLearner',
+        email: demoUser.email || 'demo@lorek.app',
+        role: demoUser.role || 'admin',
+        xp: demoUser.xp,
+        activeLanguage: demoUser.activeLanguage,
+        createdAt: new Date().toISOString()
+      });
+    }
+  };
+  ensureDemoUserStored();
+
   const cleanDialect = (val: unknown): string | null => {
     if (typeof val !== 'string') return null;
     const t = val.trim();
@@ -150,16 +203,22 @@ async function createAppServer() {
   };
 
   const getEnrichedVocabulary = (lang: string, category = 'all', q = '') => {
-    const base = getVocabulary(lang, category, q).map((item) => {
-      const rec = audioRecordingsMap.get(item.id);
-      const d = cleanDialect(rec?.dialect ?? (item as { dialect?: string }).dialect);
-      return {
-        ...item,
-        dialect: d,
-        audioUrl: rec?.url || null,
-        audioAvailable: Boolean(rec?.url)
-      };
-    });
+    const base = getVocabulary(lang, category, q)
+      .filter((item) => !deletedVocabIds.has(item.id))
+      .map((item) => {
+        const rec = audioRecordingsMap.get(item.id);
+        const edit = vocabEditsMap.get(item.id) || {};
+        const d = cleanDialect((edit.dialect as string | undefined) ?? rec?.dialect ?? (item as { dialect?: string }).dialect);
+        return {
+          ...item,
+          ...edit,
+          id: item.id,
+          dialect: d,
+          verified: verifiedVocabIds.has(item.id),
+          audioUrl: rec?.url || null,
+          audioAvailable: Boolean(rec?.url)
+        };
+      });
     const normLang = lang.toUpperCase().startsWith('OGB') ? 'OGBIA' : 'IZON';
     const extra = approvedLiveVocab
       .filter((v) => v.lang === normLang)
@@ -340,16 +399,8 @@ async function createAppServer() {
   app.get(['/api/version', '/version'], (_req, res) => {
     res.json({
       success: true,
-      latestVersion: '1.0.0',
-      version: '1.0.0',
-      minSupportedVersion: '1.0.0',
-      updateUrl: '/app',
-      data: {
-        latestVersion: '1.0.0',
-        version: '1.0.0',
-        minSupportedVersion: '1.0.0',
-        updateUrl: '/app'
-      }
+      ...appVersionConfig,
+      data: { ...appVersionConfig }
     });
   });
 
@@ -445,6 +496,14 @@ async function createAppServer() {
       };
       usersByEmail.set(email, newUser);
       const safeUser = sanitizeUser(newUser);
+      adminUsersStore.set(newUser.id, {
+        ...safeUser,
+        id: newUser.id,
+        _id: newUser._id,
+        username: newUser.username,
+        email: newUser.email,
+        role: newUser.role
+      });
       const payload = {
         token: 'lorek-local-jwt-token',
         refreshToken: 'lorek-local-refresh-token',
@@ -494,11 +553,26 @@ async function createAppServer() {
     res.json({ success: true, message: 'Password reset instructions have been sent.' });
   });
 
-  app.post(['/api/auth/reset-password', '/auth/reset-password'], (_req, res) => {
+  app.post(['/api/auth/reset-password', '/auth/reset-password'], (req, res) => {
+    const token = String(req.body?.token || '').trim();
+    const password = String(req.body?.password || '');
+    if (!token) {
+      res.status(400).json({ success: false, message: 'Reset token is required.', error: 'Reset token is required.' });
+      return;
+    }
+    if (password.length < 8) {
+      res.status(400).json({ success: false, message: 'Password must be at least 8 characters.', error: 'Password must be at least 8 characters.' });
+      return;
+    }
     res.json({ success: true, message: 'Password has been reset successfully.' });
   });
 
-  app.post(['/api/auth/verify-email', '/auth/verify-email'], (_req, res) => {
+  app.post(['/api/auth/verify-email', '/auth/verify-email'], (req, res) => {
+    const token = String(req.body?.token || '').trim();
+    if (!token) {
+      res.status(400).json({ success: false, message: 'Verification token is required.', error: 'Verification token is required.' });
+      return;
+    }
     res.json({ success: true, message: 'Email verified successfully.' });
   });
 
@@ -752,9 +826,12 @@ async function createAppServer() {
     const status = typeof req.query.status === 'string' ? req.query.status.toLowerCase() : '';
     const limitNum = Number(req.query.limit || 0);
 
-    let all = units.flatMap((u) => u.lessons).map(mapExpoLesson);
+    let all: Array<Record<string, unknown>> = [
+      ...customLessons.filter((cl) => cl.lang === lang).map((cl) => ({ ...cl })),
+      ...units.flatMap((u) => u.lessons).map(mapExpoLesson)
+    ];
     if (status === 'draft') {
-      all = [];
+      all = customLessons.filter((cl) => cl.status === 'draft' && !publishedLessonIds.has(cl.id));
     } else if (unitId) {
       const unitMatched = units.find((u) => u.id === unitId);
       all = unitMatched
@@ -767,8 +844,60 @@ async function createAppServer() {
     res.json({ success: true, data: all, lessons: all });
   });
 
+  app.post('/api/lessons', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const id = `lesson-custom-${Date.now()}`;
+    const lang = String(body.language || body.lang || getRequestedLang(req)).toUpperCase().startsWith('OGB') ? 'OGBIA' : 'IZON';
+    const created = {
+      ...body,
+      id,
+      _id: id,
+      lang,
+      status: body.isPublished === false ? 'draft' : String(body.status || 'published'),
+      createdAt: new Date().toISOString()
+    };
+    customLessons.unshift(created);
+    if (created.status === 'published') publishedLessonIds.add(id);
+    res.status(201).json({ success: true, message: 'Lesson created', data: created });
+  });
+
+  app.put('/api/lessons/:id', (req, res) => {
+    const id = String(req.params.id);
+    const idx = customLessons.findIndex((l) => l.id === id || l._id === id);
+    if (idx >= 0) {
+      customLessons[idx] = { ...customLessons[idx], ...(req.body || {}), id: customLessons[idx].id, _id: customLessons[idx]._id };
+      res.json({ success: true, message: 'Lesson updated', data: customLessons[idx] });
+      return;
+    }
+    res.status(404).json({ success: false, message: 'Lesson not found' });
+  });
+
+  app.delete('/api/lessons/:id', (req, res) => {
+    const id = String(req.params.id);
+    const idx = customLessons.findIndex((l) => l.id === id || l._id === id);
+    if (idx >= 0) {
+      customLessons.splice(idx, 1);
+      publishedLessonIds.delete(id);
+      res.json({ success: true, message: 'Lesson deleted' });
+      return;
+    }
+    res.status(404).json({ success: false, message: 'Lesson not found' });
+  });
+
+  app.post('/api/lessons/:id/publish', (req, res) => {
+    const id = String(req.params.id);
+    publishedLessonIds.add(id);
+    const found = customLessons.find((l) => l.id === id || l._id === id);
+    if (found) found.status = 'published';
+    res.json({ success: true, message: 'Lesson published', data: found || { id, status: 'published' } });
+  });
+
   app.get('/api/lessons/stats/overview', (_req, res) => {
-    res.json({ success: true, data: { total: 12, completed: completedLessonsSet.size } });
+    const total =
+      getCurriculum('IZON').flatMap((u) => u.lessons).length +
+      getCurriculum('OGBIA').flatMap((u) => u.lessons).length +
+      customLessons.length;
+    res.json({ success: true, data: { total, completed: completedLessonsSet.size } });
   });
 
   app.get('/api/lessons/:id/progress', (req, res) => {
@@ -1043,6 +1172,42 @@ async function createAppServer() {
     });
   });
 
+  app.put('/api/vocabulary/:id', (req, res) => {
+    const id = String(req.params.id);
+    const patch = (req.body || {}) as Record<string, unknown>;
+    const existingLive = approvedLiveVocab.find((v) => v.id === id);
+    if (existingLive) {
+      if (typeof patch.word === 'string' || typeof patch.izonWord === 'string') existingLive.word = String(patch.word || patch.izonWord);
+      if (typeof patch.english === 'string' || typeof patch.englishTranslation === 'string') existingLive.english = String(patch.english || patch.englishTranslation);
+      if (typeof patch.howItSounds === 'string' || typeof patch.pronunciation === 'string') existingLive.howItSounds = String(patch.howItSounds || patch.pronunciation);
+      if ('dialect' in patch) existingLive.dialect = cleanDialect(patch.dialect);
+      res.json({ success: true, message: 'Vocabulary updated', data: existingLive });
+      return;
+    }
+    const prev = vocabEditsMap.get(id) || {};
+    const merged: Record<string, unknown> = { ...prev, ...patch };
+    if ('dialect' in patch) merged.dialect = cleanDialect(patch.dialect);
+    if (typeof patch.izonWord === 'string') merged.word = patch.izonWord;
+    if (typeof patch.englishTranslation === 'string') merged.english = patch.englishTranslation;
+    vocabEditsMap.set(id, merged);
+    res.json({ success: true, message: 'Vocabulary updated', data: { id, ...merged } });
+  });
+
+  app.delete('/api/vocabulary/:id', (req, res) => {
+    const id = String(req.params.id);
+    const liveIdx = approvedLiveVocab.findIndex((v) => v.id === id);
+    if (liveIdx >= 0) approvedLiveVocab.splice(liveIdx, 1);
+    else deletedVocabIds.add(id);
+    vocabEditsMap.delete(id);
+    res.json({ success: true, message: 'Vocabulary entry deleted' });
+  });
+
+  app.post('/api/vocabulary/:id/verify', (req, res) => {
+    const id = String(req.params.id);
+    verifiedVocabIds.add(id);
+    res.json({ success: true, message: 'Vocabulary entry verified', data: { id, verified: true } });
+  });
+
   app.get(['/api/pronunciation-guide', '/api/public/pronunciation/guide'], (_req, res) => {
     res.json({ success: true, rules: PRONUNCIATION_RULES, data: PRONUNCIATION_RULES });
   });
@@ -1144,17 +1309,20 @@ async function createAppServer() {
 
   app.get(['/api/community/feed', '/api/community/discussions'], (_req, res) => {
     const { contributions } = getCultureData('ALL');
+    const seeded = contributions.map((c) => ({
+      _id: c.id,
+      id: c.id,
+      user: { username: c.contributorName },
+      author: { username: c.contributorName },
+      title: `${c.phrase} (${c.languageCode})`,
+      content: `${c.phrase} — ${c.englishMeaning}`,
+      likesCount: 4,
+      replies: [] as CommunityReply[],
+      createdAt: c.createdAt
+    }));
     res.json({
       success: true,
-      data: contributions.map((c) => ({
-        _id: c.id,
-        user: { username: c.contributorName },
-        author: { username: c.contributorName },
-        title: `${c.phrase} (${c.languageCode})`,
-        content: `${c.phrase} — ${c.englishMeaning}`,
-        likesCount: 4,
-        createdAt: c.createdAt
-      }))
+      data: [...communityPosts, ...seeded]
     });
   });
 
@@ -1166,29 +1334,84 @@ async function createAppServer() {
     res.json({ success: true, message: 'Friend request updated' });
   });
 
-  app.post('/api/community/posts', (req, res) => {
-    res.json({
-      success: true,
-      data: {
-        _id: `post-${Date.now()}`,
-        ...(req.body || {}),
-        user: { username: demoUser.username },
-        likesCount: 0,
-        createdAt: new Date().toISOString()
-      }
-    });
+  const createCommunityPostHandler = (req: express.Request, res: express.Response) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const id = `post-${Date.now()}`;
+    const post: CommunityPost = {
+      _id: id,
+      id,
+      title: String(body.title || body.subject || 'Community Discussion').trim(),
+      content: String(body.content || body.message || body.body || '').trim(),
+      user: { username: demoUser.username },
+      author: { username: demoUser.username },
+      likesCount: 0,
+      replies: [],
+      createdAt: new Date().toISOString()
+    };
+    if (!post.content) {
+      res.status(400).json({ success: false, message: 'Post content is required.' });
+      return;
+    }
+    communityPosts.unshift(post);
+    res.status(201).json({ success: true, data: post });
+  };
+
+  app.post('/api/community/posts', createCommunityPostHandler);
+  app.post('/api/community/discussions', createCommunityPostHandler);
+
+  app.post('/api/community/posts/:id/like', (req, res) => {
+    const post = communityPosts.find((p) => p.id === req.params.id || p._id === req.params.id);
+    if (post) post.likesCount += 1;
+    res.json({ success: true, message: 'Liked', likesCount: post?.likesCount ?? 1 });
   });
 
-  app.post(['/api/community/posts/:id/like', '/api/community/posts/:id/comments', '/api/community/discussions/:id/reply', '/api/community/discussions/:id/pin', '/api/community/discussions/:id/report'], (_req, res) => {
-    res.json({ success: true, message: 'Success' });
+  app.post(['/api/community/posts/:id/comments', '/api/community/discussions/:id/reply'], (req, res) => {
+    const content = String(req.body?.content || req.body?.text || req.body?.comment || '').trim();
+    if (!content) {
+      res.status(400).json({ success: false, message: 'Reply content is required.' });
+      return;
+    }
+    const reply: CommunityReply = {
+      _id: `rep-${Date.now()}`,
+      id: `rep-${Date.now()}`,
+      content,
+      author: { username: demoUser.username },
+      likesCount: 0,
+      createdAt: new Date().toISOString()
+    };
+    const post = communityPosts.find((p) => p.id === req.params.id || p._id === req.params.id);
+    if (post) post.replies.push(reply);
+    res.status(201).json({ success: true, message: 'Reply posted', data: reply });
   });
 
-  app.delete(['/api/community/posts/:id'], (_req, res) => {
+  app.post('/api/community/discussions/:discussionId/replies/:replyId/like', (req, res) => {
+    const post = communityPosts.find((p) => p.id === req.params.discussionId || p._id === req.params.discussionId);
+    const reply = post?.replies.find((r) => r.id === req.params.replyId || r._id === req.params.replyId);
+    if (reply) reply.likesCount += 1;
+    res.json({ success: true, message: 'Reply liked', likesCount: reply?.likesCount ?? 1 });
+  });
+
+  app.post('/api/community/discussions/:id/pin', (req, res) => {
+    const post = communityPosts.find((p) => p.id === req.params.id || p._id === req.params.id);
+    if (post) post.pinned = !post.pinned;
+    res.json({ success: true, message: 'Pin state updated', pinned: post?.pinned ?? true });
+  });
+
+  app.post('/api/community/discussions/:id/report', (req, res) => {
+    const post = communityPosts.find((p) => p.id === req.params.id || p._id === req.params.id);
+    if (post) post.reported = true;
+    res.json({ success: true, message: 'Report submitted for review.' });
+  });
+
+  app.delete(['/api/community/posts/:id'], (req, res) => {
+    const idx = communityPosts.findIndex((p) => p.id === req.params.id || p._id === req.params.id);
+    if (idx >= 0) communityPosts.splice(idx, 1);
     res.json({ success: true, message: 'Post removed' });
   });
 
-  app.get('/api/community/posts/:id/comments', (_req, res) => {
-    res.json({ success: true, data: [] });
+  app.get('/api/community/posts/:id/comments', (req, res) => {
+    const post = communityPosts.find((p) => p.id === req.params.id || p._id === req.params.id);
+    res.json({ success: true, data: post?.replies || [] });
   });
 
   app.get('/api/community/contributions/me', (_req, res) => {
@@ -1273,6 +1496,29 @@ async function createAppServer() {
   app.post(['/api/community/contributions/:id/review'], handleModeration);
 
   app.get('/api/community/discussions/:id', (req, res) => {
+    const post = communityPosts.find((p) => p.id === req.params.id || p._id === req.params.id);
+    if (post) {
+      res.json({ success: true, data: post });
+      return;
+    }
+    const { contributions } = getCultureData('ALL');
+    const cHit = contributions.find((c) => c.id === req.params.id);
+    if (cHit) {
+      res.json({
+        success: true,
+        data: {
+          _id: cHit.id,
+          id: cHit.id,
+          title: `${cHit.phrase} (${cHit.languageCode})`,
+          content: `${cHit.phrase} — ${cHit.englishMeaning}`,
+          author: { username: cHit.contributorName },
+          likesCount: 4,
+          replies: [],
+          createdAt: cHit.createdAt
+        }
+      });
+      return;
+    }
     res.json({
       success: true,
       data: {
@@ -1764,18 +2010,18 @@ async function createAppServer() {
     res.send(html);
   });
 
-  app.post(['/api/translate', '/api/translator/translate'], (req, res) => {
-    const body = (req.body || {}) as {
-      text?: string;
-      sourceText?: string;
-      from?: string;
-      sourceLang?: string;
-      to?: string;
-      targetLang?: string;
-    };
-    const text = typeof body.text === 'string' ? body.text : typeof body.sourceText === 'string' ? body.sourceText : '';
-    const from = String(body.from || body.sourceLang || 'EN');
-    const to = String(body.to || body.targetLang || getRequestedLang(req));
+  const handleTranslateRequest = (req: express.Request, res: express.Response) => {
+    const src = req.method === 'GET' ? req.query : req.body || {};
+    const text =
+      typeof src.text === 'string'
+        ? src.text
+        : typeof src.sourceText === 'string'
+          ? src.sourceText
+          : typeof src.q === 'string'
+            ? src.q
+            : '';
+    const from = String(src.from || src.sourceLang || 'EN');
+    const to = String(src.to || src.targetLang || getRequestedLang(req));
 
     if (!text.trim()) {
       res.status(400).json({ error: 'Please enter a word or phrase to translate.' });
@@ -1804,7 +2050,10 @@ async function createAppServer() {
         wordBreakdown: result.wordBreakdown
       }
     });
-  });
+  };
+
+  app.post(['/api/translate', '/api/translator/translate'], handleTranslateRequest);
+  app.get(['/api/translate', '/api/translator/translate'], handleTranslateRequest);
 
   app.get('/api/translator/translations', (_req, res) => {
     res.json({ success: true, data: translationHistory.slice(0, 20) });
@@ -2022,12 +2271,16 @@ async function createAppServer() {
   app.get('/api/admin/dashboard', (_req, res) => {
     const pendingCount = moderationQueue.filter((m) => m.status === 'pending').length;
     const izonPriority = buildPriorityAudioItems('IZON');
+    const totalLessons =
+      getCurriculum('IZON').flatMap((u) => u.lessons).length +
+      getCurriculum('OGBIA').flatMap((u) => u.lessons).length +
+      customLessons.length;
     res.json({
       success: true,
       data: {
-        totalUsers: 142,
-        activeToday: 38,
-        totalLessons: getCurriculum('IZON').flatMap((u) => u.lessons).length + getCurriculum('OGBIA').flatMap((u) => u.lessons).length,
+        totalUsers: adminUsersStore.size,
+        activeToday: adminUsersStore.size,
+        totalLessons,
         languagesCount: LANGUAGES_META.length,
         pendingModeration: pendingCount,
         izonAudioCoverage: {
@@ -2062,8 +2315,162 @@ async function createAppServer() {
     });
   });
 
-  app.get(['/api/admin/users', '/api/admin/knowledge', '/api/admin/analytics', '/api/admin/users/contributors/top'], (_req, res) => {
-    res.json({ success: true, data: [] });
+  app.get('/api/admin/users', (_req, res) => {
+    res.json({ success: true, data: [...adminUsersStore.values()] });
+  });
+
+  app.get('/api/admin/users/contributors/top', (_req, res) => {
+    const counts = new Map<string, number>();
+    for (const m of moderationQueue) {
+      counts.set(m.contributorName, (counts.get(m.contributorName) || 0) + 1);
+    }
+    const top = [...counts.entries()]
+      .map(([username, contributions]) => ({ username, contributions }))
+      .sort((a, b) => b.contributions - a.contributions)
+      .slice(0, 10);
+    res.json({ success: true, data: top });
+  });
+
+  app.get('/api/admin/users/:id', (req, res) => {
+    const user = adminUsersStore.get(String(req.params.id));
+    if (!user) {
+      res.status(404).json({ success: false, message: 'User not found' });
+      return;
+    }
+    res.json({ success: true, data: user });
+  });
+
+  app.put('/api/admin/users/:id', (req, res) => {
+    const id = String(req.params.id);
+    const user = adminUsersStore.get(id);
+    if (!user) {
+      res.status(404).json({ success: false, message: 'User not found' });
+      return;
+    }
+    const patch = (req.body || {}) as Record<string, unknown>;
+    const updated = { ...user, ...patch, id: user.id, _id: user._id };
+    adminUsersStore.set(id, updated);
+    res.json({ success: true, message: 'User updated', data: updated });
+  });
+
+  app.delete('/api/admin/users/:id', (req, res) => {
+    const id = String(req.params.id);
+    if (!adminUsersStore.has(id)) {
+      res.status(404).json({ success: false, message: 'User not found' });
+      return;
+    }
+    adminUsersStore.delete(id);
+    res.json({ success: true, message: 'User deleted' });
+  });
+
+  for (const kind of ['courses', 'sections', 'units'] as const) {
+    const singular = kind.slice(0, -1) as 'course' | 'section' | 'unit';
+    app.post(`/api/admin/content/${kind}`, (req, res) => {
+      const title = String(req.body?.title || req.body?.name || '').trim();
+      if (!title) {
+        res.status(400).json({ success: false, message: `Title is required for ${singular}.` });
+        return;
+      }
+      const node = {
+        id: `${singular}-${Date.now()}`,
+        kind: singular,
+        title,
+        parentId: typeof req.body?.parentId === 'string' ? req.body.parentId : undefined,
+        lang: String(req.body?.lang || 'IZON').toUpperCase(),
+        createdAt: new Date().toISOString()
+      };
+      contentHierarchyExtra.push(node);
+      res.status(201).json({ success: true, message: `${singular} created`, data: node });
+    });
+  }
+
+  app.get('/api/admin/knowledge', (_req, res) => {
+    res.json({ success: true, data: knowledgeItems });
+  });
+
+  app.post('/api/admin/knowledge', (req, res) => {
+    const text = String(req.body?.text || '').trim();
+    if (!text) {
+      res.status(400).json({ success: false, message: 'Knowledge text is required.' });
+      return;
+    }
+    const id = `know-${Date.now()}`;
+    const item = { _id: id, id, text, category: String(req.body?.category || 'grammar'), createdAt: new Date().toISOString() };
+    knowledgeItems.unshift(item);
+    res.status(201).json({ success: true, message: 'Knowledge entry saved', data: item });
+  });
+
+  app.put('/api/admin/knowledge/:id', (req, res) => {
+    const item = knowledgeItems.find((k) => k.id === req.params.id || k._id === req.params.id);
+    if (!item) {
+      res.status(404).json({ success: false, message: 'Knowledge entry not found' });
+      return;
+    }
+    if (typeof req.body?.text === 'string') item.text = req.body.text.trim();
+    if (typeof req.body?.category === 'string') item.category = req.body.category;
+    item.updatedAt = new Date().toISOString();
+    res.json({ success: true, message: 'Knowledge entry updated', data: item });
+  });
+
+  app.delete('/api/admin/knowledge/:id', (req, res) => {
+    const idx = knowledgeItems.findIndex((k) => k.id === req.params.id || k._id === req.params.id);
+    if (idx < 0) {
+      res.status(404).json({ success: false, message: 'Knowledge entry not found' });
+      return;
+    }
+    knowledgeItems.splice(idx, 1);
+    res.json({ success: true, message: 'Knowledge entry deleted' });
+  });
+
+  app.get('/api/admin/analytics', (_req, res) => {
+    res.json({
+      success: true,
+      data: {
+        period: 'week',
+        usersCount: adminUsersStore.size,
+        completedLessons: completedLessonsSet.size,
+        pendingModeration: moderationQueue.filter((m) => m.status === 'pending').length,
+        recordedAudio: audioRecordingsMap.size,
+        requestedAudio: audioRequestsMap.size
+      }
+    });
+  });
+
+  app.get('/api/admin/export/:type', (req, res) => {
+    const type = String(req.params.type || 'vocabulary').toLowerCase();
+    let payload: unknown;
+    if (type === 'lessons') payload = { IZON: getCurriculum('IZON'), OGBIA: getCurriculum('OGBIA'), custom: customLessons };
+    else if (type === 'users') payload = [...adminUsersStore.values()];
+    else if (type === 'contributions') payload = moderationQueue;
+    else if (type === 'audio') payload = buildPriorityAudioItems('IZON');
+    else payload = { IZON: getEnrichedVocabulary('IZON', 'all', ''), OGBIA: getEnrichedVocabulary('OGBIA', 'all', '') };
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="lorek-export-${type.replace(/[^a-z0-9_-]/g, '')}.json"`);
+    res.send(JSON.stringify({ exportedAt: new Date().toISOString(), type, data: payload }, null, 2));
+  });
+
+  app.post('/api/admin/version', (req, res) => {
+    const latest = String(req.body?.latestVersion || req.body?.version || '').trim();
+    const minSup = String(req.body?.minSupportedVersion || '').trim();
+    const updateUrl = String(req.body?.updateUrl || '').trim();
+    if (latest) {
+      appVersionConfig.latestVersion = latest;
+      appVersionConfig.version = latest;
+    }
+    if (minSup) appVersionConfig.minSupportedVersion = minSup;
+    if (updateUrl && (updateUrl.startsWith('/') || updateUrl.startsWith('https://') || updateUrl.startsWith('http://'))) {
+      appVersionConfig.updateUrl = updateUrl;
+    }
+    res.json({ success: true, message: 'Version updated', data: { ...appVersionConfig } });
+  });
+
+  // Clean JSON 404 for unknown /api/* routes (never return HTML error pages to API clients)
+  app.use('/api', (req, res) => {
+    res.status(404).json({
+      success: false,
+      message: `API endpoint not found: ${req.method} ${req.originalUrl}`,
+      status: 404
+    });
   });
 
   // 1. Original Lorek Landing Page at /
@@ -2111,7 +2518,17 @@ async function createAppServer() {
     '/settings',
     '/community',
     '/culture',
-    '/practice'
+    '/practice',
+    '/vocabulary',
+    '/games',
+    '/translator',
+    '/conversation',
+    '/search',
+    '/speaker-upload',
+    '/admin',
+    '/content-studio',
+    '/terms',
+    '/privacy'
   ];
   app.get(expoRoutes, (_req, res) => {
     res.sendFile(path.join(webAppDir, 'index.html'));

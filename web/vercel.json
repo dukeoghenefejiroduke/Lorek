@@ -92,6 +92,46 @@
       "destination": "/app/index.html"
     },
     {
+      "source": "/vocabulary",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/games",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/translator",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/conversation",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/search",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/speaker-upload",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/content-studio",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/app/index.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/app/index.html"
+    },
+    {
       "source": "/verify-email",
       "destination": "/verify-email.html"
     },
@@ -112,7 +152,7 @@
       "destination": "/weekly-report.html"
     },
     {
-      "source": "/((?!app/|_expo/|assets/|favicon\\.ico|verify-email|reset-password|achievements|streak-reminder|weekly-report).*)",
+      "source": "/((?!$|index\\.html$|app(?:/|$)|_expo/|assets/|api/|practice-now(?:/|$)|manifest\\.webmanifest$|sw\\.js$|favicon\\.ico$|apple-touch-icon\\.png$|pwa-|icon\\.svg$|verify-email|reset-password|achievements|streak-reminder|weekly-report).*)",
       "destination": "/app/index.html"
     }
   ]

@@ -10,19 +10,21 @@ import {
   X
 } from 'lucide-react';
 import { DevicePlatform, usePWAInstall } from '../hooks/usePWAInstall';
-import { LanguageCode, ProverbItem, VocabItem } from '../types/lorek';
+import { LanguageCode, PronunciationRule, ProverbItem, VocabItem } from '../types/lorek';
 import { downloadOfflinePhrasebook } from '../utils/offlineDownload';
 
 interface DeviceDownloadSectionProps {
   activeLang: LanguageCode;
   vocab: VocabItem[];
   proverbs: ProverbItem[];
+  pronunciationRules?: PronunciationRule[];
 }
 
 export const DeviceDownloadSection: React.FC<DeviceDownloadSectionProps> = ({
   activeLang,
   vocab,
-  proverbs
+  proverbs,
+  pronunciationRules = []
 }) => {
   const { isInstallable, isInstalled, isIOS, isAndroid, install } = usePWAInstall();
   const [guidePlatform, setGuidePlatform] = useState<DevicePlatform | null>(null);
@@ -37,7 +39,7 @@ export const DeviceDownloadSection: React.FC<DeviceDownloadSectionProps> = ({
   };
 
   const handleOfflineFile = () => {
-    downloadOfflinePhrasebook(activeLang, vocab, proverbs);
+    downloadOfflinePhrasebook(activeLang, vocab, proverbs, pronunciationRules);
     setDownloadedOffline(true);
     setTimeout(() => setDownloadedOffline(false), 3000);
   };

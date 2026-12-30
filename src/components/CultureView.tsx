@@ -21,6 +21,11 @@ const IMAGE_MAP: Record<CultureStory['imageKey'], string> = {
   river: riverImg
 };
 
+const DIALECT_OPTIONS: Record<string, string[]> = {
+  IZON: ['Kolokuma', 'Mein', 'Tarakiri'],
+  OGBIA: ['Kolo', 'Oloibiri', 'Anyibul']
+};
+
 export const CultureView: React.FC<CultureViewProps> = ({
   activeLang,
   initialContribLang,
@@ -30,10 +35,12 @@ export const CultureView: React.FC<CultureViewProps> = ({
   onContributionAdded
 }) => {
   const [languageCode, setLanguageCode] = useState<string>(initialContribLang || 'EPIE');
+  const [dialect, setDialect] = useState<string>('');
 
   useEffect(() => {
     if (initialContribLang) {
       setLanguageCode(initialContribLang);
+      setDialect('');
     }
   }, [initialContribLang]);
   const [phrase, setPhrase] = useState('');
@@ -44,6 +51,8 @@ export const CultureView: React.FC<CultureViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [failedImgIds, setFailedImgIds] = useState<Record<string, boolean>>({});
+
+  const availableDialects = DIALECT_OPTIONS[languageCode] || [];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,6 +70,7 @@ export const CultureView: React.FC<CultureViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           languageCode,
+          dialect: dialect || undefined,
           phrase,
           englishMeaning,
           howItSounds,
@@ -77,7 +87,8 @@ export const CultureView: React.FC<CultureViewProps> = ({
         setEnglishMeaning('');
         setHowItSounds('');
         setContextNote('');
-        setFeedback('Thank you — Nua! Your family phrase has been added to the community archive.');
+        setDialect('');
+        setFeedback('Thank you — Nua! Your phrase has been submitted for moderation review before going live.');
       }
     } catch {
       setFeedback('Unable to submit right now. Please try again.');
@@ -207,10 +218,13 @@ export const CultureView: React.FC<CultureViewProps> = ({
           <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-xs font-medium text-[#52635A] dark:text-[#9BB0A3]">
-                Language or Dialect
+                Language
                 <select
                   value={languageCode}
-                  onChange={(e) => setLanguageCode(e.target.value)}
+                  onChange={(e) => {
+                    setLanguageCode(e.target.value);
+                    setDialect('');
+                  }}
                   className="mt-1 w-full rounded-lg border border-[#DCE5DF] bg-[#F7F9F7] px-3 py-2 text-sm text-[#112219] focus:border-[#1B5E3A] focus:outline-none dark:border-[#24382D] dark:bg-[#0D1612] dark:text-[#EDF4EF]"
                 >
                   <option value="EPIE">Epie-Atissa</option>
@@ -235,6 +249,24 @@ export const CultureView: React.FC<CultureViewProps> = ({
                 />
               </label>
             </div>
+
+            {availableDialects.length > 0 && (
+              <label className="block text-xs font-medium text-[#52635A] dark:text-[#9BB0A3]">
+                Dialect (optional)
+                <select
+                  value={dialect}
+                  onChange={(e) => setDialect(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#DCE5DF] bg-[#F7F9F7] px-3 py-2 text-sm text-[#112219] focus:border-[#1B5E3A] focus:outline-none dark:border-[#24382D] dark:bg-[#0D1612] dark:text-[#EDF4EF]"
+                >
+                  <option value="">Not specified</option>
+                  {availableDialects.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-xs font-medium text-[#52635A] dark:text-[#9BB0A3]">
@@ -297,7 +329,7 @@ export const CultureView: React.FC<CultureViewProps> = ({
               className="inline-flex items-center gap-2 rounded-lg bg-[#1B5E3A] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#154A2E] disabled:opacity-50"
             >
               <Send className="h-4 w-4" />
-              {submitting ? 'Saving...' : 'Add Phrase to Archive'}
+              {submitting ? 'Submitting...' : 'Submit for Review'}
             </button>
           </form>
         </div>

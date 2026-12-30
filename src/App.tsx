@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ShieldCheck, WifiOff, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { RefreshCw, ShieldCheck, WifiOff, X } from 'lucide-react';
 import { CultureView } from './components/CultureView';
 import { LessonsView } from './components/LessonsView';
 import { PhrasebookView } from './components/PhrasebookView';
@@ -27,6 +27,38 @@ const PROGRESS_KEY = 'lorek_learner_progress_v1';
 const HISTORY_KEY = 'lorek_saved_translations_v1';
 const LANG_KEY = 'lorek_active_lang_v1';
 const THEME_KEY = 'lorek_dark_mode_v1';
+const CACHE_PREFIX = 'lorek_workspace_cache_v1_';
+
+interface CachedWorkspace {
+  units: UnitData[];
+  vocab: VocabItem[];
+  pronunciationRules: PronunciationRule[];
+  proverbs: ProverbItem[];
+  stories: CultureStory[];
+  contributions: ContributionEntry[];
+  languages: LanguageMeta[];
+  savedAt: string;
+}
+
+function readCachedWorkspace(lang: LanguageCode): CachedWorkspace | null {
+  try {
+    const raw = localStorage.getItem(`${CACHE_PREFIX}${lang}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedWorkspace;
+    if (Array.isArray(parsed.vocab) && Array.isArray(parsed.units)) return parsed;
+  } catch {
+    // Ignore storage read failure
+  }
+  return null;
+}
+
+function writeCachedWorkspace(lang: LanguageCode, payload: CachedWorkspace): void {
+  try {
+    localStorage.setItem(`${CACHE_PREFIX}${lang}`, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota failure
+  }
+}
 
 const DEFAULT_PROGRESS: LearnerProgress = {
   completedLessonIds: [],
@@ -103,54 +135,81 @@ export default function App() {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(savedHistory));
   }, [savedHistory]);
 
-  useEffect(() => {
-    let active = true;
-    const loadWorkspaceData = async () => {
-      setLoading(true);
-      setLoadError('');
-      try {
-        const [currRes, vocabRes, rulesRes, cultureRes, langsRes] = await Promise.all([
-          fetch(`/api/curriculum?lang=${activeLang}`),
-          fetch(`/api/vocabulary?lang=${activeLang}`),
-          fetch('/api/pronunciation-guide'),
-          fetch('/api/culture?lang=ALL'),
-          fetch('/api/languages')
-        ]);
+  const [usingCacheNotice, setUsingCacheNotice] = useState<boolean>(false);
+  const requestSeqRef = useRef<number>(0);
 
-        if (!currRes.ok || !vocabRes.ok) {
-          throw new Error('Failed to load language data');
-        }
+  const loadWorkspaceData = useCallback(async (lang: LanguageCode) => {
+    const seq = ++requestSeqRef.current;
+    setLoading(true);
+    setLoadError('');
+    setUsingCacheNotice(false);
+    try {
+      const [currRes, vocabRes, rulesRes, cultureRes, langsRes] = await Promise.all([
+        fetch(`/api/curriculum?lang=${lang}`),
+        fetch(`/api/vocabulary?lang=${lang}`),
+        fetch('/api/pronunciation-guide'),
+        fetch('/api/culture?lang=ALL'),
+        fetch('/api/languages')
+      ]);
 
-        const [currData, vocabData, rulesData, cultureData, langsData] = await Promise.all([
-          currRes.json(),
-          vocabRes.json(),
-          rulesRes.json(),
-          cultureRes.json(),
-          langsRes.ok ? langsRes.json() : Promise.resolve({ languages: [] })
-        ]);
-
-        if (!active) return;
-        setUnits(currData.units || []);
-        setVocab(vocabData.items || []);
-        setPronunciationRules(rulesData.rules || []);
-        setProverbs(cultureData.proverbs || []);
-        setStories(cultureData.stories || []);
-        setContributions(cultureData.contributions || []);
-        if (Array.isArray(langsData.languages)) {
-          setLanguages(langsData.languages);
-        }
-      } catch {
-        if (active) setLoadError('Could not load language lessons right now. Please refresh.');
-      } finally {
-        if (active) setLoading(false);
+      if (!currRes.ok || !vocabRes.ok) {
+        throw new Error('Failed to load language data');
       }
-    };
 
-    loadWorkspaceData();
-    return () => {
-      active = false;
-    };
-  }, [activeLang]);
+      const [currData, vocabData, rulesData, cultureData, langsData] = await Promise.all([
+        currRes.json(),
+        vocabRes.json(),
+        rulesRes.json(),
+        cultureRes.json(),
+        langsRes.ok ? langsRes.json() : Promise.resolve({ languages: [] })
+      ]);
+
+      if (seq !== requestSeqRef.current) return;
+
+      const nextPayload: CachedWorkspace = {
+        units: currData.units || [],
+        vocab: vocabData.items || [],
+        pronunciationRules: rulesData.rules || [],
+        proverbs: cultureData.proverbs || [],
+        stories: cultureData.stories || [],
+        contributions: cultureData.contributions || [],
+        languages: Array.isArray(langsData.languages) ? langsData.languages : [],
+        savedAt: new Date().toISOString()
+      };
+
+      setUnits(nextPayload.units);
+      setVocab(nextPayload.vocab);
+      setPronunciationRules(nextPayload.pronunciationRules);
+      setProverbs(nextPayload.proverbs);
+      setStories(nextPayload.stories);
+      setContributions(nextPayload.contributions);
+      if (nextPayload.languages.length > 0) {
+        setLanguages(nextPayload.languages);
+      }
+      writeCachedWorkspace(lang, nextPayload);
+    } catch {
+      if (seq !== requestSeqRef.current) return;
+      const cached = readCachedWorkspace(lang);
+      if (cached) {
+        setUnits(cached.units);
+        setVocab(cached.vocab);
+        setPronunciationRules(cached.pronunciationRules || []);
+        setProverbs(cached.proverbs || []);
+        setStories(cached.stories || []);
+        setContributions(cached.contributions || []);
+        if (cached.languages?.length) setLanguages(cached.languages);
+        setUsingCacheNotice(true);
+      } else {
+        setLoadError('Could not load language lessons right now. Please check your connection and try again.');
+      }
+    } finally {
+      if (seq === requestSeqRef.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadWorkspaceData(activeLang);
+  }, [activeLang, loadWorkspaceData]);
 
   const handleOpenLesson = (lesson: LessonData) => {
     setSelectedLesson(lesson);
@@ -278,11 +337,11 @@ export default function App() {
         onToggleDark={() => setIsDark((prev) => !prev)}
       />
 
-      {!isOnline && (
+      {(!isOnline || usingCacheNotice) && (
         <div className="border-b border-[#F3DFC1] bg-[#FEF9EE] px-4 py-2 text-center text-xs font-medium text-[#92400E] dark:border-[#4A381D] dark:bg-[#231B0E] dark:text-[#FBBF24]">
           <span className="inline-flex items-center gap-1.5">
             <WifiOff className="h-3.5 w-3.5" />
-            Offline mode — saved lessons and phrasebook remain available.
+            Offline mode — showing saved lessons and phrasebook from this device.
           </span>
         </div>
       )}
@@ -294,8 +353,16 @@ export default function App() {
             <div className="h-4 w-80 animate-pulse rounded bg-[#EDF2EE] dark:bg-[#1E3026]" />
           </div>
         ) : loadError ? (
-          <div className="rounded-2xl border border-[#DC2626]/30 bg-[#FEF2F2] p-6 text-sm text-[#7F1D1D] dark:border-[#F87171]/30 dark:bg-[#2A1515] dark:text-[#FECACA]">
-            {loadError}
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#DC2626]/30 bg-[#FEF2F2] p-6 text-sm text-[#7F1D1D] dark:border-[#F87171]/30 dark:bg-[#2A1515] dark:text-[#FECACA]">
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => void loadWorkspaceData(activeLang)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1B5E3A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#154A2E]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry
+            </button>
           </div>
         ) : (
           <>
@@ -306,6 +373,7 @@ export default function App() {
                 units={units}
                 vocab={vocab}
                 proverbs={prioritizedProverbs}
+                pronunciationRules={pronunciationRules}
                 progress={progress}
                 onOpenLesson={handleOpenLesson}
                 onNavigateTab={setActiveTab}
@@ -345,6 +413,7 @@ export default function App() {
             {activeTab === 'translator' && (
               <TranslatorView
                 activeLang={activeLang}
+                vocab={vocab}
                 savedHistory={savedHistory}
                 onSaveTranslation={handleSaveTranslation}
               />

@@ -1,12 +1,47 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, Bookmark, Check, Copy, History, Volume2 } from 'lucide-react';
-import { LanguageCode, SavedTranslation, TranslationResponse } from '../types/lorek';
+import { LanguageCode, SavedTranslation, TranslationResponse, VocabItem } from '../types/lorek';
 import { speakPhrase } from '../utils/speech';
 
 interface TranslatorViewProps {
   activeLang: LanguageCode;
+  vocab?: VocabItem[];
   savedHistory: SavedTranslation[];
   onSaveTranslation: (entry: SavedTranslation) => void;
+}
+
+function offlineLookup(text: string, from: string, to: string, vocab: VocabItem[]): TranslationResponse | null {
+  const normalized = text.trim().toLowerCase().replace(/[?.!,]/g, '');
+  if (!normalized || vocab.length === 0) return null;
+
+  const targetLang = from === 'EN' ? to : from;
+  const pool = vocab.filter((item) => item.lang === targetLang);
+  const candidates = pool.length > 0 ? pool : vocab;
+
+  const match = candidates.find((item) => {
+    const src = (from === 'EN' ? item.english : item.word).toLowerCase().replace(/[?.!,]/g, '');
+    return src === normalized || src.includes(normalized) || normalized.includes(src);
+  });
+
+  if (!match) return null;
+  const translated = from === 'EN' ? match.word : match.english;
+  return {
+    translated,
+    howItSounds: match.howItSounds,
+    alternatives: [],
+    wordBreakdown: [
+      {
+        source: text.trim(),
+        target: translated,
+        note: match.dialect ? `Offline dictionary match (${match.dialect})` : 'Offline dictionary match'
+      }
+    ],
+    wordOrderTip:
+      to === 'IZON'
+        ? 'Offline match from your cached phrasebook. Izon often places verbs near the end of a sentence.'
+        : 'Offline match from your cached phrasebook.',
+    unknownWords: []
+  };
 }
 
 const STARTER_PHRASES = [
@@ -19,6 +54,7 @@ const STARTER_PHRASES = [
 
 export const TranslatorView: React.FC<TranslatorViewProps> = ({
   activeLang,
+  vocab = [],
   savedHistory,
   onSaveTranslation
 }) => {
@@ -31,6 +67,7 @@ export const TranslatorView: React.FC<TranslatorViewProps> = ({
   const [copied, setCopied] = useState<boolean>(false);
   const [showAlternatives, setShowAlternatives] = useState<boolean>(false);
   const [savedNotice, setSavedNotice] = useState<boolean>(false);
+  const skipNextAutoTranslateRef = useRef<boolean>(false);
 
   // Keep target or source synced when user toggles active dialect in toolbar
   useEffect(() => {
@@ -60,18 +97,33 @@ export const TranslatorView: React.FC<TranslatorViewProps> = ({
       });
       const data = await resp.json();
       if (!resp.ok) {
-        setErrorMsg(data.error || 'Could not translate that phrase yet.');
+        const localMatch = offlineLookup(text, from, to, vocab);
+        if (localMatch) {
+          setResult(localMatch);
+        } else {
+          setErrorMsg(data.error || 'Could not translate that phrase yet.');
+        }
       } else {
         setResult(data as TranslationResponse);
       }
     } catch {
-      setErrorMsg('Unable to reach the translator right now. Please try again.');
+      const localMatch = offlineLookup(text, from, to, vocab);
+      if (localMatch) {
+        setResult(localMatch);
+        setErrorMsg('Showing offline match from your cached phrasebook.');
+      } else {
+        setErrorMsg('Unable to reach the translator right now. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    if (skipNextAutoTranslateRef.current) {
+      skipNextAutoTranslateRef.current = false;
+      return;
+    }
     runTranslate({ text: inputText, from: fromLang, to: toLang });
   }, [toLang]);
 
@@ -80,6 +132,7 @@ export const TranslatorView: React.FC<TranslatorViewProps> = ({
     const nextTo = fromLang;
     const nextText = result?.translated ? result.translated : inputText;
 
+    skipNextAutoTranslateRef.current = true;
     setFromLang(nextFrom);
     setToLang(nextTo);
     setInputText(nextText);
@@ -88,12 +141,33 @@ export const TranslatorView: React.FC<TranslatorViewProps> = ({
 
   const handleCopy = async () => {
     if (!result?.translated) return;
+    let didCopy = false;
     try {
-      await navigator.clipboard.writeText(result.translated);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(result.translated);
+        didCopy = true;
+      }
+    } catch {
+      didCopy = false;
+    }
+    if (!didCopy) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = result.translated;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        didCopy = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        didCopy = false;
+      }
+    }
+    if (didCopy) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard blocked in sandboxed iframe — no modal alert
     }
   };
 

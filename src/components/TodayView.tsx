@@ -7,6 +7,7 @@ import {
   LearnerProgress,
   LessonData,
   NavTab,
+  PronunciationRule,
   ProverbItem,
   UnitData,
   VocabItem
@@ -21,6 +22,7 @@ interface TodayViewProps {
   units: UnitData[];
   vocab: VocabItem[];
   proverbs: ProverbItem[];
+  pronunciationRules?: PronunciationRule[];
   progress: LearnerProgress;
   onOpenLesson: (lesson: LessonData) => void;
   onNavigateTab: (tab: NavTab) => void;
@@ -37,6 +39,7 @@ export const TodayView: React.FC<TodayViewProps> = ({
   units,
   vocab,
   proverbs,
+  pronunciationRules = [],
   progress,
   onOpenLesson,
   onNavigateTab,
@@ -421,7 +424,12 @@ export const TodayView: React.FC<TodayViewProps> = ({
       />
 
       {/* Download & Install for All Devices */}
-      <DeviceDownloadSection activeLang={activeLang} vocab={vocab} proverbs={proverbs} />
+      <DeviceDownloadSection
+        activeLang={activeLang}
+        vocab={vocab}
+        proverbs={proverbs}
+        pronunciationRules={pronunciationRules}
+      />
     </div>
   );
 };
