@@ -17,15 +17,19 @@ export interface VocabItem {
 
 export interface ExerciseItem {
   id: string;
-  type: 'multiple-choice' | 'translation' | 'fill-blank' | 'matching' | 'sentence-builder' | 'dialogue';
+  type: 'multiple-choice' | 'translation' | 'fill-blank' | 'matching' | 'sentence-builder' | 'dialogue' | 'listening';
   difficulty: string;
   prompt: string;
+  word?: string;
+  howItSounds?: string;
+  scenarioContext?: string;
+  scenarioFeedback?: string;
+  audioUrl?: string | null;
   options?: Array<{ id: string; text: string; isCorrect: boolean; howItSounds?: string; tip?: string }>;
   correctAnswer?: string;
   acceptableAnswers?: string[];
   pairs?: Array<{ left: string; right: string }>;
   wordTiles?: string[];
-  howItSounds?: string;
   speakerLabel?: string;
   speakerLine?: string;
   speakerSoundsLike?: string;
@@ -460,6 +464,47 @@ function buildIzonUnits(): UnitData[] {
               isCorrect: false,
               howItSounds: 'Pah-see-say, beh-nee.',
               tip: 'Always answer a greeting warmly before making a request.'
+            }
+          ],
+          points: 20
+        });
+      }
+
+      // Add a focused listening exercise on the single target greetings lesson (izon-u1-l1).
+      // audioUrl stays null until a native speaker clip is approved in Content Studio.
+      if (uIdx === 0 && lIdx === 0) {
+        exercises.push({
+          id: 'iz-u1-l1-listen',
+          type: 'listening',
+          difficulty: 'easy',
+          word: 'Seridou',
+          howItSounds: 'Seh-ree-doh',
+          audioUrl: null,
+          scenarioContext: 'Early morning at home in Bayelsa: you walk out and meet your grandfather (Dada) or an elder neighbour.',
+          prompt: 'Listen to the greeting (or use the pronunciation guide if audio is not yet approved) and choose the right reply:',
+          correctAnswer: 'Ondutimi! Emi, nua.',
+          scenarioFeedback: 'Morning greeting rule: "Seridou" is used in the morning when waking up and greeting elders or family at home. Responding warmly with "Ondutimi" (or "Koide" with an elder) and "Emi, nua" shows respect. For afternoon or casual peer check-ins, use "Tubara?" rather than a rushed goodbye.',
+          options: [
+            {
+              id: 'a',
+              text: 'Ondutimi! Emi, nua.',
+              isCorrect: true,
+              howItSounds: 'Ohn-doo-tee-mee! Eh-mee, noo-ah.',
+              tip: 'Morning greeting to an elder: answering with "Ondutimi" / "Koide" acknowledges the morning warmly, "Emi" means "I am fine", and "Nua" adds respect and thanks.'
+            },
+            {
+              id: 'b',
+              text: 'Aghain, Di Mu.',
+              isCorrect: false,
+              howItSounds: 'Ah-ghine, dee moo.',
+              tip: 'This means "No, goodbye." Saying that in reply to a morning greeting from an elder sounds abrupt and disrespectful in Nigerian family settings.'
+            },
+            {
+              id: 'c',
+              text: 'Beni ni piri.',
+              isCorrect: false,
+              howItSounds: 'Beh-nee nee pee-ree.',
+              tip: 'That is a request ("Give me water"). Even at home or informally with peers, greet back properly before asking for anything.'
             }
           ],
           points: 20
@@ -1247,6 +1292,19 @@ export const LANGUAGES_META: LanguageMeta[] = [
     notInGoogleTranslate: true,
     description: 'Bayelsa community heritage tongue open for elder recordings and phrase notes.',
     wordOrderNote: 'Help document Zarama words via the Culture archive.'
+  },
+  {
+    code: 'BISENI',
+    name: 'Biseni',
+    nativeName: 'Biseni',
+    region: 'Biseni Clan, Yenagoa LGA, Bayelsa State',
+    dialects: [],
+    greeting: '',
+    thankYou: '',
+    status: 'contribute-only',
+    notInGoogleTranslate: true,
+    description: 'Preservation track only. No verified Biseni vocabulary, pronunciations, or audio exist in Lorek yet (only clan/place references appear in reverse lookup data). Help document real Biseni words with native speaker audio and permission to publish.',
+    wordOrderNote: 'Submit verified Biseni spelling, exact dialect/clan, English meaning, example sentence, real audio, and publish permission in Speaker Studio.'
   }
 ];
 

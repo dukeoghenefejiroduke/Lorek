@@ -1116,23 +1116,18 @@ userSchema.methods.comparePassword = async function(candidatePassword) {
  * Generate JWT token
  */
 userSchema.methods.generateAuthToken = function() {
-  const currentTime = Math.floor(Date.now() / 1000);
-  console.log('DEBUG: Signing token at:', currentTime);
-  
-  const token = jwt.sign(
+  const tokenVersion = this.security?.tokenVersion ?? 1;
+  return jwt.sign(
     {
       id: this._id,
       username: this.username,
       email: this.email,
       role: this.role,
+      version: tokenVersion,
     },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
   );
-  
-  const decoded = jwt.decode(token);
-  console.log('DEBUG: Token iat:', decoded.iat, 'exp:', decoded.exp);
-  return token;
 };
 
 /**
@@ -1626,7 +1621,6 @@ userSchema.statics.getStats = async function() {
 };
 
 userSchema.index({ 'progress.totalPoints': -1 });
-userSchema.index({ 'progress.streak.current': -1 });
 userSchema.index({ 'gamification.experience': -1 });
 userSchema.index({ 'security.emailVerificationExpires': 1 }, { expireAfterSeconds: 0 });
 

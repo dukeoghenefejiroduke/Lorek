@@ -2,6 +2,7 @@ import React, { useState, useEffect, useContext } from 'react';
 import {
   View,
   Text,
+  TextInput,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
@@ -21,13 +22,31 @@ const LANGUAGES = [
   { code: 'IZON', name: 'Izon (Ịjọ)' },
   { code: 'OGBIA', name: 'Ogbia' },
   { code: 'EPIE', name: 'Epie-Atissa' },
+  { code: 'BISENI', name: 'Biseni (Archive)' },
 ];
 
 const DIALECT_OPTIONS = {
   IZON: ['Kolokuma', 'Mein', 'Tarakiri'],
-  OGBIA: ['Kolo', 'Oloibiri', 'Anyibul'],
-  EPIE: ['Yenagoa'],
+  OGBIA: ['Agholo (Kolo)', 'Oloibiri', 'Anyama'],
+  EPIE: ['Epie', 'Atissa'],
+  BISENI: [],
 };
+
+async function uriToAudioDataUrl(uri) {
+  if (!uri) return '';
+  if (uri.startsWith('data:audio/')) return uri;
+  const response = await fetch(uri);
+  const blob = await response.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      resolve(result);
+    };
+    reader.onerror = () => reject(new Error('Could not read recorded audio data.'));
+    reader.readAsDataURL(blob);
+  });
+}
 
 export default function SpeakerUploadScreen({ navigation, route }) {
   const params = route?.params || {};
@@ -39,6 +58,10 @@ export default function SpeakerUploadScreen({ navigation, route }) {
     LANGUAGES.some((l) => l.code === initialLang) ? initialLang : 'IZON'
   );
   const [selectedDialect, setSelectedDialect] = useState(normalizeDialect(params.dialect) || '');
+  const [phraseText, setPhraseText] = useState(toText(params.word || ''));
+  const [englishText, setEnglishText] = useState(toText(params.english || ''));
+  const [permissionToPublish, setPermissionToPublish] = useState(false);
+
   const [words, setWords] = useState([]);
   const [coverage, setCoverage] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -56,19 +79,51 @@ export default function SpeakerUploadScreen({ navigation, route }) {
     fetchPriorityItems(selectedLang);
   }, [selectedLang]);
 
+  useEffect(() => {
+    const item = words[currentIndex];
+    if (item) {
+      setPhraseText(toText(item.word || item.izonWord || ''));
+      setEnglishText(toText(item.english || item.englishTranslation || ''));
+    }
+  }, [currentIndex, words]);
+
   const fetchPriorityItems = async (langCode) => {
     try {
       setLoading(true);
       setRecordedUri(null);
       setErrorMsg('');
+      if (langCode === 'BISENI') {
+        const res = await audioAPI.getBiseniTemplate();
+        const entries = res?.data?.data?.entries || [];
+        const mapped = entries.map((e) => ({
+          id: e.slotId,
+          word: e.biseniSpelling || '',
+          english: e.englishPrompt || '',
+          howItSounds: e.plainPhonetics || '',
+          dialect: e.dialectClan || '',
+          audioAvailable: false,
+          type: 'biseni-slot',
+        }));
+        setCoverage({ total: mapped.length, recorded: 0, missing: mapped.length });
+        setWords(mapped);
+        setCurrentIndex(0);
+        return;
+      }
+
       const res = await audioAPI.getCoverage();
       const data = res?.data?.data || res?.data || {};
-      setCoverage(data.summary?.[langCode] || { total: data.total || 0, recorded: data.recorded || 0, missing: data.missing || 0 });
+      setCoverage(
+        data.summary?.[langCode] || {
+          total: data.total || 0,
+          recorded: data.recorded || 0,
+          missing: data.missing || 0,
+        }
+      );
       let list = Array.isArray(data.items) ? data.items : [];
       if (params.wordId || params.word) {
         const pinned = {
           id: params.wordId || `pin-${Date.now()}`,
-          word: params.word || 'Selected phrase',
+          word: params.word || '',
           english: params.english || '',
           howItSounds: '',
           dialect: normalizeDialect(params.dialect),
@@ -77,7 +132,9 @@ export default function SpeakerUploadScreen({ navigation, route }) {
         };
         list = [pinned, ...list.filter((item) => item.id !== pinned.id)];
       }
-      const missingFirst = [...list].sort((a, b) => Number(a.audioAvailable) - Number(b.audioAvailable));
+      const missingFirst = [...list].sort(
+        (a, b) => Number(a.audioAvailable) - Number(b.audioAvailable)
+      );
       setWords(missingFirst);
       setCurrentIndex(0);
     } catch (error) {
@@ -118,7 +175,7 @@ export default function SpeakerUploadScreen({ navigation, route }) {
       setIsRecording(false);
       await recording.stopAndUnloadAsync();
       const uri = recording.getURI();
-      setRecordedUri(uri || `recorded-${Date.now()}`);
+      setRecordedUri(uri || '');
       setRecording(null);
     } catch (err) {
       setErrorMsg(err?.message || 'Could not stop recording cleanly.');
@@ -126,33 +183,64 @@ export default function SpeakerUploadScreen({ navigation, route }) {
   };
 
   const uploadRecording = async () => {
-    if (!recordedUri || words.length === 0) return;
+    const cleanDialect = selectedDialect.trim();
+    const cleanPhrase = phraseText.trim();
+    const cleanEnglish = englishText.trim();
+
+    if (!recordedUri) {
+      setErrorMsg('Please record a real voice clip before submitting.');
+      return;
+    }
+    if (!cleanDialect) {
+      setErrorMsg('Please enter or select your exact dialect / clan. We never guess a dialect.');
+      return;
+    }
+    if (!cleanPhrase) {
+      setErrorMsg('Please enter the phrase in the language.');
+      return;
+    }
+    if (!cleanEnglish) {
+      setErrorMsg('Please enter the English meaning.');
+      return;
+    }
+    if (!permissionToPublish) {
+      setErrorMsg('Please confirm permission to publish before submitting your recording.');
+      return;
+    }
+
     const currentWord = words[currentIndex];
     try {
       setUploading(true);
       setSuccessMsg('');
       setErrorMsg('');
 
+      const audioDataUrl = await uriToAudioDataUrl(recordedUri);
+      if (!audioDataUrl || !audioDataUrl.startsWith('data:audio/')) {
+        setErrorMsg('Could not encode audio recording. Please record again on a supported device/browser.');
+        return;
+      }
+
       const res = await audioAPI.uploadAudio({
-        wordId: currentWord.id || currentWord._id,
-        word: toText(currentWord.word || currentWord.izonWord),
-        english: toText(currentWord.english || currentWord.englishTranslation),
-        howItSounds: toText(currentWord.howItSounds || currentWord.pronunciation),
+        wordId: currentWord?.id || currentWord?._id || undefined,
+        word: cleanPhrase,
+        english: cleanEnglish,
+        howItSounds: toText(currentWord?.howItSounds || currentWord?.pronunciation || ''),
+        languageCode: selectedLang,
         lang: selectedLang,
-        dialect: selectedDialect || normalizeDialect(currentWord.dialect) || undefined,
-        audioUrl: recordedUri.startsWith('http') || recordedUri.startsWith('data:audio/')
-          ? recordedUri
-          : undefined,
+        dialect: cleanDialect,
+        permissionToPublish: true,
+        audioDataUrl,
       });
 
       if (res?.data?.success) {
-        setSuccessMsg('Submitted to Content Studio for admin approval! It will go live once reviewed.');
+        setSuccessMsg('Saved privately and submitted to Content Studio for reviewer approval. Learners cannot hear it until approved.');
         setRecordedUri(null);
+        setPermissionToPublish(false);
       } else {
         setErrorMsg(res?.data?.message || 'Upload failed. Please try again.');
       }
     } catch (error) {
-      setErrorMsg(error?.message || 'Failed to submit recording.');
+      setErrorMsg(error?.response?.data?.message || error?.message || 'Failed to submit recording.');
     } finally {
       setUploading(false);
     }
@@ -168,18 +256,18 @@ export default function SpeakerUploadScreen({ navigation, route }) {
         {coverage ? (
           <View style={styles.coverageBanner}>
             <View style={styles.coverageTop}>
-              <Icon name="graphic-eq" size={20} color="#1B5E20" />
+              <Icon name="lock" size={18} color="#1B5E20" />
               <Text style={styles.coverageTitle}>
-                {selectedLang} Priority Audio Coverage: {coverage.recorded}/{coverage.total} recorded
+                {selectedLang}: {coverage.recorded}/{coverage.total} recorded
               </Text>
             </View>
             <Text style={styles.coverageSub}>
-              {coverage.missing} items still need native speaker recordings. Uploads go to Content Studio for review &amp; dialect tagging before publishing.
+              Recordings stay private in Content Studio until a reviewer listens and approves them. Only real native speaker audio is accepted.
             </Text>
           </View>
         ) : null}
 
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Language</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>1. Language (required)</Text>
         <View style={styles.langRow}>
           {LANGUAGES.map((lang) => (
             <TouchableOpacity
@@ -188,6 +276,8 @@ export default function SpeakerUploadScreen({ navigation, route }) {
               onPress={() => {
                 setSelectedLang(lang.code);
                 setSelectedDialect('');
+                setSuccessMsg('');
+                setErrorMsg('');
               }}
             >
               <Text style={[styles.langButtonText, selectedLang === lang.code && styles.langButtonTextActive]}>
@@ -197,28 +287,29 @@ export default function SpeakerUploadScreen({ navigation, route }) {
           ))}
         </View>
 
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>2. Exact Dialect / Clan (required — never guessed)</Text>
         {dialectChoices.length > 0 ? (
-          <>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Dialect (optional — leave blank if unsure)</Text>
-            <View style={styles.dialectRow}>
+          <View style={styles.dialectRow}>
+            {dialectChoices.map((d) => (
               <TouchableOpacity
-                style={[styles.dialectChip, !selectedDialect && styles.dialectChipActive]}
-                onPress={() => setSelectedDialect('')}
+                key={d}
+                style={[styles.dialectChip, selectedDialect === d && styles.dialectChipActive]}
+                onPress={() => setSelectedDialect(d)}
               >
-                <Text style={[styles.dialectChipText, !selectedDialect && styles.dialectChipTextActive]}>Not specified</Text>
+                <Text style={[styles.dialectChipText, selectedDialect === d && styles.dialectChipTextActive]}>
+                  {d}
+                </Text>
               </TouchableOpacity>
-              {dialectChoices.map((d) => (
-                <TouchableOpacity
-                  key={d}
-                  style={[styles.dialectChip, selectedDialect === d && styles.dialectChipActive]}
-                  onPress={() => setSelectedDialect(d)}
-                >
-                  <Text style={[styles.dialectChipText, selectedDialect === d && styles.dialectChipTextActive]}>{d}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </>
+            ))}
+          </View>
         ) : null}
+        <TextInput
+          style={[styles.textInput, { color: theme.text, backgroundColor: theme.card || '#fff' }]}
+          value={selectedDialect}
+          onChangeText={setSelectedDialect}
+          placeholder="Type exact dialect or clan (e.g., Kolokuma, Oloibiri, Biseni clan)"
+          placeholderTextColor="#9CA3AF"
+        />
 
         {loading ? (
           <ActivityIndicator size="large" color="#10B981" style={styles.loader} />
@@ -241,21 +332,27 @@ export default function SpeakerUploadScreen({ navigation, route }) {
               </TouchableOpacity>
             </View>
 
-            <Text style={[styles.wordTitle, { color: theme.text || '#111827' }]}>
-              {toText(currentWord?.word || currentWord?.izonWord)}
-            </Text>
-            <Text style={[styles.wordTranslation, { color: theme.subText || '#4B5563' }]}>
-              {toText(currentWord?.english || currentWord?.englishTranslation)}
-            </Text>
+            <Text style={styles.fieldLabel}>3. Phrase in the language (required)</Text>
+            <TextInput
+              style={[styles.textInput, { color: theme.text, backgroundColor: '#F9FAFB' }]}
+              value={phraseText}
+              onChangeText={setPhraseText}
+              placeholder={selectedLang === 'BISENI' ? 'Enter verified Biseni spelling (never guess)' : 'Phrase in native language'}
+              placeholderTextColor="#9CA3AF"
+            />
+
+            <Text style={styles.fieldLabel}>4. English meaning (required)</Text>
+            <TextInput
+              style={[styles.textInput, { color: theme.text, backgroundColor: '#F9FAFB' }]}
+              value={englishText}
+              onChangeText={setEnglishText}
+              placeholder="English meaning"
+              placeholderTextColor="#9CA3AF"
+            />
+
             {currentWord?.howItSounds ? (
-              <Text style={styles.soundGuide}>Say: “{toText(currentWord.howItSounds)}”</Text>
+              <Text style={styles.soundGuide}>Existing guide: “{toText(currentWord.howItSounds)}”</Text>
             ) : null}
-            {normalizeDialect(currentWord?.dialect) ? (
-              <Text style={styles.wordMeta}>Dialect: {normalizeDialect(currentWord.dialect)}</Text>
-            ) : null}
-            <Text style={styles.statusText}>
-              Status: {currentWord?.audioAvailable ? 'Audio live' : 'Missing native audio'}
-            </Text>
 
             <View style={styles.recordContainer}>
               {isRecording ? (
@@ -266,14 +363,28 @@ export default function SpeakerUploadScreen({ navigation, route }) {
               ) : (
                 <TouchableOpacity style={styles.recordBtn} onPress={startRecording}>
                   <Icon name="mic" size={28} color="#fff" />
-                  <Text style={styles.btnText}>{recordedUri ? 'Record Again' : 'Record Pronunciation'}</Text>
+                  <Text style={styles.btnText}>{recordedUri ? 'Record Again' : 'Record Native Audio'}</Text>
                 </TouchableOpacity>
               )}
             </View>
 
+            <TouchableOpacity
+              style={styles.consentRow}
+              onPress={() => setPermissionToPublish((prev) => !prev)}
+            >
+              <Icon
+                name={permissionToPublish ? 'check-box' : 'check-box-outline-blank'}
+                size={22}
+                color={permissionToPublish ? '#1B5E20' : '#6B7280'}
+              />
+              <Text style={styles.consentText}>
+                I confirm this is my real voice (or I have speaker consent) and grant explicit permission for Lorek to publish this recording after reviewer approval.
+              </Text>
+            </TouchableOpacity>
+
             {recordedUri && !isRecording ? (
               <View style={styles.previewBox}>
-                <Text style={styles.recordedLabel}>Recording ready for moderation review.</Text>
+                <Text style={styles.recordedLabel}>Recording ready — stored privately until reviewed.</Text>
                 <TouchableOpacity
                   style={[styles.uploadBtn, uploading && styles.disabledBtn]}
                   onPress={uploadRecording}
@@ -284,7 +395,7 @@ export default function SpeakerUploadScreen({ navigation, route }) {
                   ) : (
                     <>
                       <Icon name="cloud-upload" size={20} color="#fff" />
-                      <Text style={styles.uploadBtnText}>Submit for Review</Text>
+                      <Text style={styles.uploadBtnText}>Submit Privately for Review</Text>
                     </>
                   )}
                 </TouchableOpacity>
@@ -302,6 +413,7 @@ export default function SpeakerUploadScreen({ navigation, route }) {
                   setCurrentIndex((prev) => prev - 1);
                   setRecordedUri(null);
                   setSuccessMsg('');
+                  setErrorMsg('');
                 }}
               >
                 <Icon name="chevron-left" size={24} color={theme.text || '#333'} />
@@ -314,6 +426,7 @@ export default function SpeakerUploadScreen({ navigation, route }) {
                   setCurrentIndex((prev) => prev + 1);
                   setRecordedUri(null);
                   setSuccessMsg('');
+                  setErrorMsg('');
                 }}
               >
                 <Text style={{ color: theme.text || '#333' }}>Next</Text>
@@ -327,7 +440,7 @@ export default function SpeakerUploadScreen({ navigation, route }) {
       <PronunciationGuideModal
         visible={guideVisible}
         onClose={() => setGuideVisible(false)}
-        highlightText={toText(currentWord?.word || '')}
+        highlightText={phraseText}
         language={selectedLang}
       />
     </SafeAreaContainer>
@@ -341,34 +454,34 @@ const styles = StyleSheet.create({
   coverageTitle: { fontSize: 14, fontWeight: '700', color: '#065F46' },
   coverageSub: { fontSize: 12, color: '#047857', lineHeight: 17 },
   sectionTitle: { fontSize: 14, fontWeight: '700', marginBottom: 8 },
-  langRow: { flexDirection: 'row', marginBottom: 14, gap: 8 },
-  langButton: { flex: 1, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 10, backgroundColor: '#E5E7EB', alignItems: 'center' },
+  langRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 14, gap: 8 },
+  langButton: { paddingVertical: 9, paddingHorizontal: 12, borderRadius: 10, backgroundColor: '#E5E7EB', alignItems: 'center' },
   langButtonActive: { backgroundColor: '#1B5E20' },
   langButtonText: { fontSize: 12, color: '#374151', fontWeight: '700' },
   langButtonTextActive: { color: '#fff' },
-  dialectRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
+  dialectRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
   dialectChip: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, backgroundColor: '#F3F4F6', borderWidth: 1, borderColor: '#D1D5DB' },
   dialectChipActive: { backgroundColor: '#E8F5E9', borderColor: '#1B5E20' },
   dialectChipText: { fontSize: 12, color: '#374151', fontWeight: '600' },
   dialectChipTextActive: { color: '#1B5E20', fontWeight: '700' },
+  textInput: { borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, marginBottom: 12 },
+  fieldLabel: { fontSize: 12, fontWeight: '700', color: '#374151', marginBottom: 4 },
   loader: { marginTop: 40 },
   centerBox: { alignItems: 'center', justifyContent: 'center', marginTop: 40, padding: 20 },
   emptyText: { fontSize: 15, color: '#666', textAlign: 'center', marginTop: 10 },
-  card: { borderRadius: 14, padding: 18, elevation: 3 },
+  card: { borderRadius: 14, padding: 18, elevation: 3, marginTop: 6 },
   cardTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 },
   progressBadge: { backgroundColor: '#E5E7EB', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
   progressText: { fontSize: 12, fontWeight: '700', color: '#374151' },
   guideBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#E8F5E9', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
   guideBtnText: { fontSize: 12, color: '#1B5E20', fontWeight: '700' },
-  wordTitle: { fontSize: 28, fontWeight: 'bold', marginBottom: 4 },
-  wordTranslation: { fontSize: 18, marginBottom: 6 },
-  soundGuide: { fontSize: 14, color: '#B45309', fontWeight: '600', marginBottom: 4 },
-  wordMeta: { fontSize: 13, color: '#1B5E20', fontWeight: '600', marginBottom: 2 },
-  statusText: { fontSize: 12, color: '#6B7280', marginBottom: 18 },
-  recordContainer: { alignItems: 'center', marginVertical: 14 },
+  soundGuide: { fontSize: 13, color: '#B45309', fontWeight: '600', marginBottom: 8 },
+  recordContainer: { alignItems: 'center', marginVertical: 12 },
   recordBtn: { backgroundColor: '#1B5E20', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 14, paddingHorizontal: 24, borderRadius: 30, gap: 10 },
   stopBtn: { backgroundColor: '#DC2626' },
   btnText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  consentRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FCD34D', borderRadius: 10, padding: 10, marginVertical: 8 },
+  consentText: { flex: 1, fontSize: 12, color: '#78350F', lineHeight: 17 },
   previewBox: { alignItems: 'center', marginTop: 10, padding: 14, backgroundColor: '#F0FDF4', borderRadius: 10, gap: 10 },
   recordedLabel: { fontSize: 13, color: '#065F46', fontWeight: '600' },
   uploadBtn: { backgroundColor: '#2563EB', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 11, paddingHorizontal: 20, borderRadius: 10 },

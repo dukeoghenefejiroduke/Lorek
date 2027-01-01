@@ -1,5 +1,5 @@
 /**
- * Friendly speech & answer helpers tailored for everyday Niger Delta heritage learners.
+ * Friendly speech & answer helpers tailored for everyday Nigerian heritage learners.
  */
 
 export function speakPhrase(text: string, phoneticFallback?: string): void {
@@ -25,7 +25,7 @@ export function speakPhrase(text: string, phoneticFallback?: string): void {
 /**
  * Accent-forgiving validation matching backend answerValidator.js rules,
  * while also letting learners type plain ASCII (e.g. "Enierebe" for "Ẹniẹrẹbe")
- * without being penalized if they don't have a Niger Delta keyboard installed.
+ * without being penalized if they don't have a Nigerian language keyboard installed.
  */
 export function normalizeLearnerAnswer(input: string): string {
   if (!input) return '';

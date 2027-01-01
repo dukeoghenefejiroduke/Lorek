@@ -190,7 +190,8 @@ function MainApp({ navigation }) {
       const response = await notificationAPI.getAll({ limit: 50 });
       setUnreadCount(response.data.unreadCount || 0);
     } catch (error) {
-      if (error.type !== 'NETWORK_ERROR') {
+      const status = error?.status || error?.response?.status;
+      if (error?.type !== 'NETWORK_ERROR' && error?.type !== 'UNAUTHORIZED' && !error?.silent && status !== 401) {
         console.error('Failed to load unread count:', error);
       }
     }

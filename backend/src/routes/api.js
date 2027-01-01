@@ -244,7 +244,7 @@ router.get('/vocabulary', cacheMiddleware(300), async (req, res, next) => {
       const language = await Language.findOne({ 
         $or: [
           { code: cleanLang.toUpperCase() },
-          { name: new RegExp(`^${cleanLang}$`, 'i') }
+          { name: new RegExp(`^${escapeRegExp(cleanLang)}$`, 'i') }
         ]
       });
       if (language) {
@@ -263,7 +263,7 @@ router.get('/vocabulary', cacheMiddleware(300), async (req, res, next) => {
       const langDoc = await Language.findOne({ 
         $or: [
           { code: dialect.toUpperCase() },
-          { name: new RegExp(`^${dialect}$`, 'i') }
+          { name: new RegExp(`^${escapeRegExp(dialect)}$`, 'i') }
         ]
       });
       if (langDoc) query.language_id = langDoc._id;
@@ -341,7 +341,7 @@ router.get('/vocabulary/search', cacheMiddleware(60), async (req, res, next) => 
       searchStats.method = 'fuzzy';
     } else {
       // Exact matches with regex
-      const regex = new RegExp(q, 'i');
+      const regex = new RegExp(escapeRegExp(q), 'i');
       const query = {
         $or: [],
         isPublished: true,
@@ -1076,7 +1076,7 @@ router.get('/categories/:name', cacheMiddleware(1800), async (req, res, next) =>
     const { name } = req.params;
 
     const category = await Category.findOne({ 
-      name: new RegExp(`^${name}$`, 'i'),
+      name: new RegExp(`^${escapeRegExp(name)}$`, 'i'),
       isActive: true,
     });
 
@@ -1343,7 +1343,7 @@ function getExampleWords(char, type) {
  */
 async function findSimilarWords(word) {
   const similar = await Vocabulary.find({
-    izonWord: new RegExp(word, 'i'),
+    izonWord: new RegExp(escapeRegExp(word), 'i'),
     isPublished: true,
   })
     .limit(5)

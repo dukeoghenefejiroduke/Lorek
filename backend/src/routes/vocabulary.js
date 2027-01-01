@@ -26,6 +26,30 @@ const { contentLimiter } = require('../middleware/rateLimit');
 
 router.use(contentLimiter);
 
+function sanitizeVocabAudio(word) {
+  if (!word || typeof word !== 'object') return word;
+  const copy = { ...word };
+  if (copy.pronunciation && copy.pronunciation.audio) {
+    const audio = copy.pronunciation.audio;
+    const isSafeApproved = audio.verified === true && audio.url && !String(audio.url).includes('private/pending/');
+    copy.pronunciation = {
+      ...copy.pronunciation,
+      audio: isSafeApproved ? audio : { ...audio, url: null, verified: false },
+    };
+  }
+  if (Array.isArray(copy.alternativePronunciations)) {
+    copy.alternativePronunciations = copy.alternativePronunciations.map((alt) => {
+      if (!alt || !alt.audio) return alt;
+      const isSafeApproved = alt.audio.verified === true && alt.audio.url && !String(alt.audio.url).includes('private/pending/');
+      return {
+        ...alt,
+        audio: isSafeApproved ? alt.audio : { ...alt.audio, url: null, verified: false },
+      };
+    });
+  }
+  return copy;
+}
+
 // ============================================================================
 // VALIDATION RULES
 // ============================================================================
@@ -109,11 +133,12 @@ router.get('/', validatePagination, cacheMiddleware(300), async (req, res, next)
     
     // Search functionality
     if (search && search.trim()) {
+      const safeSearch = escapeRegExp(search.trim());
       query.$or = [
-        { izonWord: { $regex: search, $options: 'i' } },
-        { englishTranslation: { $regex: search, $options: 'i' } },
-        { 'alternativeTranslations.translation': { $regex: search, $options: 'i' } },
-        { tags: { $in: [new RegExp(search, 'i')] } },
+        { izonWord: { $regex: safeSearch, $options: 'i' } },
+        { englishTranslation: { $regex: safeSearch, $options: 'i' } },
+        { 'alternativeTranslations.translation': { $regex: safeSearch, $options: 'i' } },
+        { tags: { $in: [new RegExp(safeSearch, 'i')] } },
       ];
     }
 
@@ -147,7 +172,7 @@ router.get('/', validatePagination, cacheMiddleware(300), async (req, res, next)
 
     res.json({
       success: true,
-      data: vocabulary,
+      data: vocabulary.map(sanitizeVocabAudio),
       pagination: {
         currentPage: parseInt(page),
         totalPages: Math.ceil(total / limit),
@@ -210,7 +235,7 @@ router.get('/search', async (req, res, next) => {
     const searchQuery = {
     ...baseQuery,
     $or: [
-      { izonWord: new RegExp(`^${searchTerm}`, 'i') }, // Priority: Starts with
+      { izonWord: new RegExp(`^${escapeRegExp(searchTerm)}`, 'i') }, // Priority: Starts with
       { izonWord: searchRegex },                        // Contains
       { englishTranslation: searchRegex }
     ],
@@ -236,7 +261,8 @@ router.get('/search', async (req, res, next) => {
       other: [],
     };
 
-    results.forEach(word => {
+    results.forEach(rawWord => {
+      const word = sanitizeVocabAudio(rawWord);
       const izonLower = (word.izonWord || '').toLowerCase();
       const englishLower = (word.englishTranslation || '').toLowerCase();
 
@@ -531,7 +557,7 @@ router.get('/word-of-day/featured', cacheMiddleware(86400), async (req, res, nex
         translation: word.englishTranslation,
         pronunciation: {
           ipa: word.pronunciation?.ipa,
-          audio: word.pronunciation?.audio?.url,
+          audio: word.pronunciation?.audio?.verified === true ? (word.pronunciation.audio.url || null) : null,
         },
         category: word.category,
         examples: word.examples?.slice(0, 2) || [],

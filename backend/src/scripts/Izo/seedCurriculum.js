@@ -103,6 +103,42 @@ const curriculum = [
             },
             correctAnswer: 'Tubara',
             points: 15
+          },
+          {
+            id: 'iz-u1-l1-listen',
+            type: 'listening',
+            difficulty: 'easy',
+            word: 'Seridou',
+            howItSounds: 'Seh-ree-doh',
+            audioUrl: null,
+            scenarioContext: 'Early morning at home in Bayelsa: you walk out and meet your grandfather (Dada) or an elder neighbour.',
+            prompt: 'Listen to the greeting (or use the pronunciation guide if audio is not yet approved) and choose the right reply:',
+            correctAnswer: 'Ondutimi! Emi, nua.',
+            scenarioFeedback: 'Morning greeting rule: "Seridou" is used in the morning when waking up and greeting elders or family at home. Responding warmly with "Ondutimi" (or "Koide" with an elder) and "Emi, nua" shows respect. For afternoon or casual peer check-ins, use "Tubara?" rather than a rushed goodbye.',
+            options: [
+              {
+                id: 'a',
+                text: 'Ondutimi! Emi, nua.',
+                isCorrect: true,
+                howItSounds: 'Ohn-doo-tee-mee! Eh-mee, noo-ah.',
+                tip: 'Morning greeting to an elder: answering with "Ondutimi" / "Koide" acknowledges the morning warmly, "Emi" means "I am fine", and "Nua" adds respect and thanks.'
+              },
+              {
+                id: 'b',
+                text: 'Aghain, Di Mu.',
+                isCorrect: false,
+                howItSounds: 'Ah-ghine, dee moo.',
+                tip: 'This means "No, goodbye." Saying that in reply to a morning greeting from an elder sounds abrupt and disrespectful in Nigerian family settings.'
+              },
+              {
+                id: 'c',
+                text: 'Beni ni piri.',
+                isCorrect: false,
+                howItSounds: 'Beh-nee nee pee-ree.',
+                tip: 'That is a request ("Give me water"). Even at home or informally with peers, greet back properly before asking for anything.'
+              }
+            ],
+            points: 20
           }
         ]
       },

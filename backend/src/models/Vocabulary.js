@@ -145,6 +145,7 @@ const pronunciationSchema = new mongoose.Schema({
     audio: {
       url: String,
       duration: Number,
+      verified: { type: Boolean, default: false },
     },
     notes: String,
   }],
@@ -662,14 +663,17 @@ const vocabularySchema = new mongoose.Schema({
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     type: {
       type: String,
-      enum: ['add', 'edit', 'suggestion', 'correction'],
+      enum: ['add', 'edit', 'suggestion', 'correction', 'audio'],
     },
     field: String,
+    dialect: { type: String, default: null },
+    permissionToPublish: { type: Boolean, default: false },
+    isPrivate: { type: Boolean, default: true },
     oldValue: mongoose.Schema.Types.Mixed,
     newValue: mongoose.Schema.Types.Mixed,
     status: {
       type: String,
-      enum: ['pending', 'approved', 'rejected'],
+      enum: ['pending', 'approved', 'rejected', 'withdrawn'],
       default: 'pending',
     },
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
@@ -866,10 +870,15 @@ vocabularySchema.virtual('completenessPercentage').get(function() {
   return total > 0 ? Math.round((completed / total) * 100) : 0;
 });
 
-// Get primary audio URL
+// Get primary audio URL (only return verified/approved audio to learners)
 vocabularySchema.virtual('primaryAudioUrl').get(function() {
-  return this.pronunciation?.audio?.url || 
-         this.pronunciation?.alternativePronunciations?.[0]?.audio?.url;
+  if (this.pronunciation?.audio?.verified === true && this.pronunciation?.audio?.url) {
+    return this.pronunciation.audio.url;
+  }
+  const alt = this.pronunciation?.alternativePronunciations?.find(
+    (p) => p?.audio?.verified === true && p?.audio?.url
+  );
+  return alt?.audio?.url || null;
 });
 
 // Get primary image URL

@@ -49,6 +49,8 @@ const LessonDetailScreen = ({ route, navigation }) => {
   const slideAnim = useRef(new Animated.Value(30)).current;
   const progressAnim = useRef(new Animated.Value(0)).current;
   const timerRef = useRef(null);
+  const completingRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     fetchLesson();
@@ -145,6 +147,9 @@ const LessonDetailScreen = ({ route, navigation }) => {
   };
 
   const completeLesson = async () => {
+    if (completingRef.current) return;
+    completingRef.current = true;
+    setSubmitting(true);
     const currentAnswers = userAnswersRef.current;
     const exercises = lesson?.exercises || [];
     const gradedIndices = exercises
@@ -189,15 +194,18 @@ const LessonDetailScreen = ({ route, navigation }) => {
       const resultData = response?.data?.data || response?.data || {};
       navigation.navigate('Result', {
         score: calculatedScore,
-        rewards: resultData.rewards || { pointsEarned: 25, experienceEarned: 25 },
+        rewards: resultData.rewards || { pointsEarned: 0, experienceEarned: 0 },
         statistics: resultData.statistics || { score: calculatedScore, timeSpent },
-        feedback: resultData.feedback || ['Great progress!'],
+        feedback: resultData.feedback || ['Lesson completed!'],
         mistakes: mistakesArray,
         nextLesson: resultData.nextLesson || null,
         dialect: normalizeDialect(lesson?.dialect),
       });
     } catch (error) {
       setSyncError(`Your score was ${calculatedScore}%, but syncing failed: ${error?.message || 'Network error'}.`);
+    } finally {
+      completingRef.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -480,7 +488,7 @@ const LessonDetailScreen = ({ route, navigation }) => {
             onGuidePress={() => setGuideVisible(true)}
             onUploadPress={() => handleOpenUpload(currentExercise)}
             onRequestPress={() => handleRequestAudio(currentExercise)}
-            onComplete={(ok, val) => recordAnswer(val, ok)}
+            onComplete={(ok, val, detailText) => recordAnswer(val, ok, detailText)}
           />
         );
       case 'speaking':
@@ -616,9 +624,13 @@ const LessonDetailScreen = ({ route, navigation }) => {
             >
               <Text style={styles.feedbackTitle}>{feedbackBanner.title}</Text>
               <Text style={styles.feedbackDetail}>{feedbackBanner.detail}</Text>
-              <TouchableOpacity style={styles.continueBtn} onPress={nextExercise}>
+              <TouchableOpacity style={styles.continueBtn} onPress={nextExercise} disabled={submitting}>
                 <Text style={styles.continueBtnText}>
-                  {currentExerciseIndex + 1 < (lesson.exercises?.length || 0) ? 'Continue' : 'Finish Lesson'}
+                  {submitting
+                    ? 'Saving...'
+                    : currentExerciseIndex + 1 < (lesson.exercises?.length || 0)
+                      ? 'Continue'
+                      : 'Finish Lesson'}
                 </Text>
                 <MaterialIcons name="arrow-forward" size={18} color="#fff" />
               </TouchableOpacity>

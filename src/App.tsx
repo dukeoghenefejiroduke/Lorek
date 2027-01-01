@@ -434,7 +434,7 @@ export default function App() {
       </main>
 
       <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-[#DCE5DF] px-4 py-6 text-xs text-[#52635A] sm:px-6 dark:border-[#24382D] dark:text-[#9BB0A3]">
-        <p>© 2026 Lorek · Original Niger Delta Language Curriculum · Independent & Open Community Learning</p>
+        <p>© 2026 Lorek · Nigerian Heritage Language Curriculum · Independent & Open Community Learning</p>
         <button
           type="button"
           onClick={() => setLegalOpen(true)}
@@ -470,7 +470,7 @@ export default function App() {
             <div className="mt-4 space-y-3 text-sm leading-relaxed text-[#52635A] dark:text-[#9BB0A3]">
               <p>
                 <strong className="text-[#112219] dark:text-[#EDF4EF]">100% Independent Brand & Codebase:</strong>{' '}
-                Lorek is an independent community project focused on Niger Delta languages absent from Google Translate. All application code, interface design, illustrations, lesson sequencing, and pronunciation guides are original works and contain no third-party trademarks, mascots, audio, or copyrighted course material.
+                Lorek is an independent community project built for Nigerian heritage languages absent from mainstream translators—starting with Niger Delta communities and open to languages across Nigeria. All application code, interface design, illustrations, lesson sequencing, and pronunciation guides are original works and contain no third-party trademarks, mascots, audio, or copyrighted course material.
               </p>
               <p>
                 <strong className="text-[#112219] dark:text-[#EDF4EF]">Linguistic & Academic References:</strong>{' '}

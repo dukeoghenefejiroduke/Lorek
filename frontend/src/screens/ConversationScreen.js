@@ -138,9 +138,9 @@ const ConversationScreen = ({ route, navigation }) => {
           botMessage
         ]);
 
-        if (Platform.OS !== 'web' && botMessage.text) {
+        if (Platform.OS !== 'web' && botMessage.text && String(activeLanguage?.code || '').toUpperCase() === 'EN') {
           Speech.speak(botMessage.text, {
-            language: activeLanguage?.code === 'en' ? 'en' : 'ig',
+            language: 'en-NG',
             pitch: 1,
             rate: 0.9,
           });
@@ -220,11 +220,11 @@ const ConversationScreen = ({ route, navigation }) => {
           </View>
         </TouchableOpacity>
         
-        {!isUser && (
+        {!isUser && String(activeLanguage?.code || '').toUpperCase() === 'EN' && (
           <TouchableOpacity 
             style={styles.speakerButton}
             onPress={() => {
-              Speech.speak(item.text, { language: 'ig' });
+              Speech.speak(item.text, { language: 'en-NG' });
               haptics.impactLight();
             }}
           >

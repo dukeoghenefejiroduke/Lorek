@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import express from 'express';
 import path from 'node:path';
@@ -47,39 +48,162 @@ async function createAppServer() {
     next();
   });
 
-  // Simple in-memory user & session state for the local preview app
-  const demoUser = {
-    _id: 'lorek-user-1',
-    id: 'lorek-user-1',
-    username: 'Pere',
-    name: 'Pere',
-    email: 'learner@lorek.app',
-    role: 'admin',
-    isPremium: true,
-    xp: 120,
-    points: 120,
-    streak: 3,
-    level: 1,
-    dailyGoal: 20,
-    activeLanguage: 'IZON',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
-    progress: {
-      lessonStats: { totalCompleted: 2 },
-      streak: { current: 3, longest: 5 },
-      completionRate: 18
+  // Private storage directories (NEVER exposed via express.static)
+  const privateStateDir = path.resolve(rootDir, '.lorek_private_state');
+  const privateAudioDir = path.resolve(rootDir, '.lorek_private_audio');
+  const privateStateFile = path.join(privateStateDir, 'store.json');
+  const tokenSecretFile = path.join(privateStateDir, '.token_secret');
+  const previewCredsFile = path.join(privateStateDir, 'preview_credentials.json');
+  fs.mkdirSync(privateStateDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(privateAudioDir, { recursive: true, mode: 0o700 });
+
+  const resolvePrivateAudioPath = (fileName: string): string | null => {
+    if (!fileName || typeof fileName !== 'string') return null;
+    const base = path.basename(fileName);
+    if (base !== fileName || /[^a-zA-Z0-9._-]/.test(base)) return null;
+    const full = path.resolve(privateAudioDir, base);
+    if (!full.startsWith(privateAudioDir + path.sep)) return null;
+    return full;
+  };
+
+  // Load or generate server-side HMAC signing secret (no hardcoded secret in source)
+  let tokenSecret = process.env.JWT_SECRET || '';
+  if (!tokenSecret) {
+    if (fs.existsSync(tokenSecretFile)) {
+      tokenSecret = fs.readFileSync(tokenSecretFile, 'utf8').trim();
+    }
+    if (!tokenSecret || tokenSecret.length < 32) {
+      tokenSecret = crypto.randomBytes(32).toString('hex');
+      fs.writeFileSync(tokenSecretFile, tokenSecret, { mode: 0o600 });
+    }
+  }
+
+  const hashPassword = (password: string): string => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+    return `${salt}:${derived}`;
+  };
+
+  const verifyPassword = (password: string, stored: string): boolean => {
+    if (!password || !stored || !stored.includes(':')) return false;
+    const [salt, expectedHex] = stored.split(':');
+    if (!salt || !expectedHex) return false;
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  };
+
+  const base64Url = (buf: Buffer | string) =>
+    Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+
+  const signToken = (payload: Record<string, unknown>, expiresInSec: number): string => {
+    const header = base64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+    const now = Math.floor(Date.now() / 1000);
+    const body = base64Url(JSON.stringify({ ...payload, iat: now, exp: now + expiresInSec }));
+    const sig = base64Url(crypto.createHmac('sha256', tokenSecret).update(`${header}.${body}`).digest());
+    return `${header}.${body}.${sig}`;
+  };
+
+  const verifyToken = (token: string): Record<string, unknown> | null => {
+    try {
+      const parts = token.split('.');
+      if (parts.length !== 3) return null;
+      const [header, body, sig] = parts;
+      const expected = base64Url(crypto.createHmac('sha256', tokenSecret).update(`${header}.${body}`).digest());
+      const a = Buffer.from(sig);
+      const b = Buffer.from(expected);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+      const json = JSON.parse(Buffer.from(body.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+      if (!json || typeof json.exp !== 'number' || json.exp < Math.floor(Date.now() / 1000)) return null;
+      return json;
+    } catch {
+      return null;
     }
   };
-  const usersByEmail = new Map<string, typeof demoUser & { password?: string }>([
-    [demoUser.email, { ...demoUser, password: 'password123' }]
-  ]);
-  const sanitizeUser = (u: typeof demoUser & { password?: string }) => {
-    const { password: _pw, ...safe } = u;
-    return safe;
+
+  interface StoredUser {
+    _id: string;
+    id: string;
+    username: string;
+    name: string;
+    email: string;
+    passwordHash: string;
+    role: 'user' | 'reviewer' | 'moderator' | 'admin';
+    isPremium: boolean;
+    xp: number;
+    points: number;
+    streak: number;
+    longestStreak: number;
+    lastActiveDate: string | null;
+    level: number;
+    dailyGoal: number;
+    dailyProgress: number;
+    dailyProgressDate: string | null;
+    activeLanguage: string;
+    avatar: string;
+    completedLessons: string[];
+    favorites: string[];
+    createdAt: string;
+  }
+
+  const todayIso = () => new Date().toISOString().slice(0, 10);
+
+  const sanitizeUser = (u: StoredUser) => {
+    const { passwordHash: _pw, ...safe } = u;
+    const completedCount = Array.isArray(u.completedLessons) ? u.completedLessons.length : 0;
+    return {
+      ...safe,
+      progress: {
+        lessonStats: { totalCompleted: completedCount },
+        streak: { current: u.streak || 0, longest: u.longestStreak || u.streak || 0 },
+        completionRate: Math.min(100, completedCount * 10)
+      }
+    };
   };
+
+  const makeUser = (opts: {
+    id: string;
+    username: string;
+    email: string;
+    password: string;
+    role?: StoredUser['role'];
+    xp?: number;
+    streak?: number;
+    dailyGoal?: number;
+    activeLanguage?: string;
+  }): StoredUser => ({
+    _id: opts.id,
+    id: opts.id,
+    username: opts.username,
+    name: opts.username,
+    email: opts.email.toLowerCase(),
+    passwordHash: hashPassword(opts.password),
+    role: opts.role || 'user',
+    isPremium: false,
+    xp: opts.xp ?? 0,
+    points: opts.xp ?? 0,
+    streak: opts.streak ?? 0,
+    longestStreak: opts.streak ?? 0,
+    lastActiveDate: null,
+    level: 1,
+    dailyGoal: opts.dailyGoal ?? 20,
+    dailyProgress: 0,
+    dailyProgressDate: todayIso(),
+    activeLanguage: opts.activeLanguage || 'IZON',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+    completedLessons: [],
+    favorites: [],
+    createdAt: new Date().toISOString()
+  });
+
+  const REVIEWER_ROLES = new Set(['admin', 'reviewer', 'moderator']);
+  const usersByEmail = new Map<string, StoredUser>();
+  const usersById = new Map<string, StoredUser>();
   const demoBadges = [
     { _id: 'b1', name: 'First Greeting', title: 'First Greeting', description: 'Learned your first greeting', icon: '🌿', tier: 'gold', unlocked: true, progress: 100 },
     { _id: 'b2', name: 'River Explorer', title: 'River Explorer', description: 'Started a regional language track', icon: '🛶', tier: 'silver', unlocked: true, progress: 100 },
-    { _id: 'b3', name: 'Proverb Keeper', title: 'Proverb Keeper', description: 'Complete your first lesson', icon: '📜', tier: 'bronze', unlocked: true, progress: 100 }
+    { _id: 'b3', name: 'Proverb Keeper', title: 'Proverb Keeper', description: 'Complete your first lesson', icon: '📜', tier: 'bronze', unlocked: false, progress: 25 }
   ];
   const completedLessonsSet = new Set<string>();
   const favoriteVocabSet = new Set<string>();
@@ -87,7 +211,11 @@ async function createAppServer() {
 
   // Stateful native audio registry, requests, and unified moderation queue
   interface ApprovedAudioRecord {
+    clipId: string;
     url: string;
+    word: string;
+    wordId?: string;
+    languageCode: string;
     dialect: string | null;
     uploadedBy: string;
     approvedAt: string;
@@ -97,6 +225,7 @@ async function createAppServer() {
     id: string;
     kind: 'audio' | 'vocabulary' | 'phrase';
     status: 'pending' | 'approved' | 'rejected';
+    visibility: 'private' | 'public';
     languageCode: string;
     dialect: string | null;
     wordId?: string;
@@ -104,10 +233,15 @@ async function createAppServer() {
     english: string;
     howItSounds: string;
     contextNote: string;
-    audioUrl?: string;
+    permissionToPublish: boolean;
+    privateFileName?: string;
+    mimeType?: string;
+    contributorId?: string;
     contributorName: string;
     createdAt: string;
     reviewedAt?: string;
+    reviewedBy?: string;
+    rejectionReason?: string;
     publishedToLive?: boolean;
   }
   const audioRecordingsMap = new Map<string, ApprovedAudioRecord>();
@@ -125,22 +259,29 @@ async function createAppServer() {
     lang: string;
     audioUrl?: string;
   }> = [];
-  const moderationQueue: ModerationItem[] = [
-    {
-      _id: 'mod-seed-1',
-      id: 'mod-seed-1',
-      kind: 'phrase',
-      status: 'pending',
-      languageCode: 'OGBIA',
-      dialect: null,
-      word: 'Adodón emi nua',
-      english: 'Today is good / Thankful today',
-      howItSounds: 'Ah-doh-don eh-mee noo-ah',
-      contextNote: 'Shared by a community speaker in Kolo for review before publishing.',
-      contributorName: 'Adaeze K.',
-      createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString()
-    }
-  ];
+  const moderationQueue: ModerationItem[] = [];
+
+  const sanitizeModerationForReviewer = (m: ModerationItem) => {
+    const { privateFileName: _pf, ...rest } = m;
+    return {
+      ...rest,
+      audioStreamUrl: m.kind === 'audio' && m.privateFileName ? `/api/admin/audio/${m.id}/stream` : null,
+      audioUrl: m.kind === 'audio' && m.status === 'approved' && m.publishedToLive && m.permissionToPublish
+        ? `/api/audio/approved/${m.id}/stream`
+        : null
+    };
+  };
+
+  const sanitizeModerationForContributor = (m: ModerationItem) => {
+    const { privateFileName: _pf, ...rest } = m;
+    return {
+      ...rest,
+      audioStreamUrl: null,
+      audioUrl: m.kind === 'audio' && m.status === 'approved' && m.publishedToLive && m.permissionToPublish
+        ? `/api/audio/approved/${m.id}/stream`
+        : null
+    };
+  };
 
   // Stateful runtime stores for admin, community, knowledge, and version endpoints
   const appVersionConfig = {
@@ -179,21 +320,188 @@ async function createAppServer() {
   }
   const communityPosts: CommunityPost[] = [];
   const adminUsersStore = new Map<string, Record<string, unknown> & { id: string; _id: string; username: string; email: string; role: string }>();
-  const ensureDemoUserStored = () => {
-    if (!adminUsersStore.has('user-demo-1')) {
-      adminUsersStore.set('user-demo-1', {
-        id: 'user-demo-1',
-        _id: 'user-demo-1',
-        username: demoUser.username || 'LorekLearner',
-        email: demoUser.email || 'demo@lorek.app',
-        role: demoUser.role || 'admin',
-        xp: demoUser.xp,
-        activeLanguage: demoUser.activeLanguage,
-        createdAt: new Date().toISOString()
-      });
+
+  const syncAdminUserStore = (u: StoredUser) => {
+    const safe = sanitizeUser(u);
+    adminUsersStore.set(u.id, {
+      ...safe,
+      id: u.id,
+      _id: u._id,
+      username: u.username,
+      email: u.email,
+      role: u.role
+    });
+  };
+
+  const registerUserRecord = (u: StoredUser) => {
+    usersByEmail.set(u.email.toLowerCase(), u);
+    usersById.set(u.id, u);
+    syncAdminUserStore(u);
+  };
+
+  const saveState = () => {
+    try {
+      const payload = {
+        users: Array.from(usersByEmail.values()),
+        moderationQueue,
+        audioRecordings: Array.from(audioRecordingsMap.entries()),
+        approvedLiveVocab,
+        audioRequests: Array.from(audioRequestsMap.entries())
+      };
+      fs.writeFileSync(privateStateFile, JSON.stringify(payload, null, 2), { mode: 0o600 });
+    } catch (_err) {
+      // Ignore write failures in read-only edge cases
     }
   };
-  ensureDemoUserStored();
+
+  const loadState = () => {
+    if (fs.existsSync(privateStateFile)) {
+      try {
+        const raw = JSON.parse(fs.readFileSync(privateStateFile, 'utf8'));
+        if (Array.isArray(raw.users)) {
+          for (const u of raw.users) {
+            if (u && u.email && u.id && u.passwordHash) {
+              registerUserRecord(u as StoredUser);
+            }
+          }
+        }
+        if (Array.isArray(raw.moderationQueue)) {
+          moderationQueue.push(...raw.moderationQueue);
+        }
+        if (Array.isArray(raw.audioRecordings)) {
+          for (const [k, v] of raw.audioRecordings) {
+            if (k && v && v.url) audioRecordingsMap.set(k, v);
+          }
+        }
+        if (Array.isArray(raw.approvedLiveVocab)) {
+          approvedLiveVocab.push(...raw.approvedLiveVocab);
+        }
+        if (Array.isArray(raw.audioRequests)) {
+          for (const [k, v] of raw.audioRequests) {
+            if (k && v) audioRequestsMap.set(k, v);
+          }
+        }
+      } catch (_err) {
+        // Start clean if state file is corrupted
+      }
+    }
+
+    // Ensure seed learner & reviewer accounts exist (zero hardcoded admin password in source)
+    const adminEmail = (process.env.ADMIN_EMAIL || 'reviewer@lorek.app').toLowerCase();
+    const learnerEmail = (process.env.DEMO_USER_EMAIL || 'learner@lorek.app').toLowerCase();
+    if (!usersByEmail.has(adminEmail) || !usersByEmail.has(learnerEmail)) {
+      let generated: Record<string, string> = {};
+      if (!isProd && fs.existsSync(previewCredsFile)) {
+        try { generated = JSON.parse(fs.readFileSync(previewCredsFile, 'utf8')); } catch { generated = {}; }
+      }
+      if (!usersByEmail.has(adminEmail)) {
+        const adminPw = process.env.ADMIN_PASSWORD || generated.adminPassword || crypto.randomBytes(12).toString('base64url');
+        generated.adminEmail = adminEmail;
+        generated.adminPassword = adminPw;
+        registerUserRecord(makeUser({
+          id: 'lorek-reviewer-1',
+          username: 'LorekReviewer',
+          email: adminEmail,
+          password: adminPw,
+          role: 'admin',
+          xp: 0,
+          streak: 0
+        }));
+      }
+      if (!usersByEmail.has(learnerEmail)) {
+        const learnerPw = process.env.DEMO_USER_PASSWORD || generated.learnerPassword || crypto.randomBytes(12).toString('base64url');
+        generated.learnerEmail = learnerEmail;
+        generated.learnerPassword = learnerPw;
+        registerUserRecord(makeUser({
+          id: 'lorek-user-1',
+          username: 'Pere',
+          email: learnerEmail,
+          password: learnerPw,
+          role: 'user',
+          xp: 120,
+          streak: 3,
+          dailyGoal: 20
+        }));
+      }
+      if (!isProd) {
+        fs.writeFileSync(previewCredsFile, JSON.stringify(generated, null, 2), { mode: 0o600 });
+      }
+    }
+
+    if (moderationQueue.length === 0) {
+      moderationQueue.push({
+        _id: 'mod-seed-1',
+        id: 'mod-seed-1',
+        kind: 'phrase',
+        status: 'pending',
+        visibility: 'private',
+        languageCode: 'OGBIA',
+        dialect: null,
+        word: 'Adodón emi nua',
+        english: 'Today is good / Thankful today',
+        howItSounds: 'Ah-doh-don eh-mee noo-ah',
+        contextNote: 'Shared by a community speaker in Kolo for review before publishing.',
+        permissionToPublish: true,
+        contributorName: 'Adaeze K.',
+        createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString()
+      });
+    }
+    saveState();
+  };
+  loadState();
+
+  const getAuthUser = (req: express.Request): StoredUser | null => {
+    const authHeader = String(req.headers.authorization || '');
+    if (!authHeader.startsWith('Bearer ')) return null;
+    const token = authHeader.slice(7).trim();
+    const decoded = verifyToken(token);
+    if (!decoded || decoded.typ === 'refresh') return null;
+    const uid = String(decoded.id || '');
+    return usersById.get(uid) || null;
+  };
+
+  const requireAuth: express.RequestHandler = (req, res, next) => {
+    const user = getAuthUser(req);
+    if (!user) {
+      res.status(401).json({ success: false, message: 'Authentication required. Please sign in.' });
+      return;
+    }
+    (req as express.Request & { user?: StoredUser }).user = user;
+    next();
+  };
+
+  const requireReviewer: express.RequestHandler = (req, res, next) => {
+    const user = getAuthUser(req);
+    if (!user) {
+      res.status(401).json({ success: false, message: 'Authentication required.' });
+      return;
+    }
+    if (!REVIEWER_ROLES.has(user.role)) {
+      res.status(403).json({ success: false, message: 'Reviewer or admin permission required.' });
+      return;
+    }
+    (req as express.Request & { user?: StoredUser }).user = user;
+    next();
+  };
+
+  const requireAdmin: express.RequestHandler = (req, res, next) => {
+    const user = getAuthUser(req);
+    if (!user) {
+      res.status(401).json({ success: false, message: 'Authentication required.' });
+      return;
+    }
+    if (user.role !== 'admin') {
+      res.status(403).json({ success: false, message: 'Admin permission required.' });
+      return;
+    }
+    (req as express.Request & { user?: StoredUser }).user = user;
+    next();
+  };
+
+  const getReqUser = (req: express.Request): StoredUser | null =>
+    ((req as express.Request & { user?: StoredUser }).user) || getAuthUser(req);
+
+  const demoUser = usersById.get('lorek-user-1') || Array.from(usersByEmail.values())[0];
 
   const cleanDialect = (val: unknown): string | null => {
     if (typeof val !== 'string') return null;
@@ -446,32 +754,25 @@ async function createAppServer() {
   app.post(['/api/auth/login', '/auth/login'], (req, res) => {
     try {
       const email = String(req.body?.email || '').trim().toLowerCase();
+      const password = String(req.body?.password || '');
       if (!email || !email.includes('@')) {
         res.status(400).json({ success: false, message: 'Please provide a valid email address.' });
         return;
       }
+      if (!password) {
+        res.status(400).json({ success: false, message: 'Please enter your password.' });
+        return;
+      }
       const existing = usersByEmail.get(email);
-      const userObj = existing
-        ? sanitizeUser(existing)
-        : {
-            ...demoUser,
-            _id: `lorek-${Date.now()}`,
-            id: `lorek-${Date.now()}`,
-            email,
-            username: (email.split('@')[0] || 'Learner').replace(/[^a-zA-Z0-9_]/g, '') || 'Learner',
-            name: (email.split('@')[0] || 'Learner')
-          };
-      const payload = {
-        token: 'lorek-local-jwt-token',
-        refreshToken: 'lorek-local-refresh-token',
-        expiresIn: 604800,
-        user: userObj
-      };
-      res.json({
-        success: true,
-        ...payload,
-        data: payload
-      });
+      if (!existing || !verifyPassword(password, existing.passwordHash)) {
+        res.status(401).json({ success: false, message: 'Invalid email or password.' });
+        return;
+      }
+      const token = signToken({ id: existing.id, email: existing.email, role: existing.role, typ: 'access' }, 7 * 24 * 3600);
+      const refreshToken = signToken({ id: existing.id, typ: 'refresh' }, 30 * 24 * 3600);
+      const userObj = sanitizeUser(existing);
+      const payload = { token, refreshToken, expiresIn: 604800, user: userObj };
+      res.json({ success: true, ...payload, data: payload });
     } catch (_err) {
       res.status(400).json({ success: false, message: 'Could not complete sign in. Please check your details.' });
     }
@@ -480,36 +781,37 @@ async function createAppServer() {
   app.post(['/api/auth/register', '/auth/register'], (req, res) => {
     try {
       const email = String(req.body?.email || '').trim().toLowerCase();
+      const password = String(req.body?.password || '');
       if (!email || !email.includes('@')) {
         res.status(400).json({ success: false, message: 'Please enter a valid email address.' });
         return;
       }
-      const username = String(req.body?.username || req.body?.name || email.split('@')[0] || 'Learner').trim();
-      const newUser = {
-        ...demoUser,
-        _id: `lorek-${Date.now()}`,
-        id: `lorek-${Date.now()}`,
+      if (password.length < 6) {
+        res.status(400).json({ success: false, message: 'Password must be at least 6 characters long.' });
+        return;
+      }
+      if (usersByEmail.has(email)) {
+        res.status(409).json({ success: false, message: 'An account with this email already exists. Please sign in.' });
+        return;
+      }
+      const username = String(req.body?.username || req.body?.name || email.split('@')[0] || 'Learner').trim().slice(0, 60);
+      const newId = `lorek-${crypto.randomUUID()}`;
+      const newUser = makeUser({
+        id: newId,
         username,
-        name: username,
         email,
-        role: 'user'
-      };
-      usersByEmail.set(email, newUser);
-      const safeUser = sanitizeUser(newUser);
-      adminUsersStore.set(newUser.id, {
-        ...safeUser,
-        id: newUser.id,
-        _id: newUser._id,
-        username: newUser.username,
-        email: newUser.email,
-        role: newUser.role
+        password,
+        role: 'user',
+        xp: 0,
+        streak: 0,
+        dailyGoal: 20
       });
-      const payload = {
-        token: 'lorek-local-jwt-token',
-        refreshToken: 'lorek-local-refresh-token',
-        expiresIn: 604800,
-        user: safeUser
-      };
+      registerUserRecord(newUser);
+      saveState();
+      const token = signToken({ id: newUser.id, email: newUser.email, role: newUser.role, typ: 'access' }, 7 * 24 * 3600);
+      const refreshToken = signToken({ id: newUser.id, typ: 'refresh' }, 30 * 24 * 3600);
+      const safeUser = sanitizeUser(newUser);
+      const payload = { token, refreshToken, expiresIn: 604800, user: safeUser };
       res.status(201).json({
         success: true,
         message: 'Account created! You can now sign in and begin learning.',
@@ -522,22 +824,28 @@ async function createAppServer() {
   });
 
   app.post(['/api/auth/google', '/auth/google'], (req, res) => {
-    const email = String(req.body?.email || demoUser.email).trim().toLowerCase();
-    const name = String(req.body?.name || email.split('@')[0] || demoUser.name).trim();
-    const userObj = {
-      ...demoUser,
-      _id: `lorek-google-${Date.now()}`,
-      id: `lorek-google-${Date.now()}`,
-      email,
-      username: name.replace(/[^a-zA-Z0-9_]/g, '') || 'Learner',
-      name
-    };
-    const payload = {
-      token: 'lorek-local-jwt-token',
-      refreshToken: 'lorek-local-refresh-token',
-      expiresIn: 604800,
-      user: userObj
-    };
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      res.status(400).json({ success: false, message: 'Valid Google account email is required.' });
+      return;
+    }
+    const existing = usersByEmail.get(email);
+    let userRecord = existing;
+    if (!userRecord) {
+      const name = String(req.body?.name || email.split('@')[0] || 'Learner').trim().slice(0, 60);
+      userRecord = makeUser({
+        id: `lorek-google-${crypto.randomUUID()}`,
+        username: name.replace(/[^a-zA-Z0-9_ ]/g, '') || 'Learner',
+        email,
+        password: crypto.randomBytes(24).toString('hex'),
+        role: 'user'
+      });
+      registerUserRecord(userRecord);
+      saveState();
+    }
+    const token = signToken({ id: userRecord.id, email: userRecord.email, role: userRecord.role, typ: 'access' }, 7 * 24 * 3600);
+    const refreshToken = signToken({ id: userRecord.id, typ: 'refresh' }, 30 * 24 * 3600);
+    const payload = { token, refreshToken, expiresIn: 604800, user: sanitizeUser(userRecord) };
     res.json({ success: true, ...payload, data: payload });
   });
 
@@ -592,25 +900,57 @@ async function createAppServer() {
     res.json({ success: true, message: 'API key revoked.' });
   });
 
-  app.post(['/api/auth/refresh-token', '/auth/refresh-token'], (_req, res) => {
-    res.json({
-      success: true,
-      token: 'lorek-local-jwt-token',
-      refreshToken: 'lorek-local-refresh-token'
-    });
+  app.post(['/api/auth/refresh-token', '/auth/refresh-token'], (req, res) => {
+    const rt = String(req.body?.refreshToken || req.headers['x-refresh-token'] || '').trim();
+    const decoded = verifyToken(rt);
+    if (!decoded || decoded.typ !== 'refresh') {
+      res.status(401).json({ success: false, message: 'Invalid or expired refresh token.' });
+      return;
+    }
+    const user = usersById.get(String(decoded.id || ''));
+    if (!user) {
+      res.status(401).json({ success: false, message: 'Account not found.' });
+      return;
+    }
+    const token = signToken({ id: user.id, email: user.email, role: user.role, typ: 'access' }, 7 * 24 * 3600);
+    const refreshToken = signToken({ id: user.id, typ: 'refresh' }, 30 * 24 * 3600);
+    const payload = { token, refreshToken, expiresIn: 604800 };
+    res.json({ success: true, ...payload, data: payload });
   });
 
   app.post(['/api/auth/logout', '/auth/logout'], (_req, res) => {
     res.json({ success: true });
   });
 
-  app.get(['/api/auth/profile', '/auth/profile', '/api/user/me', '/api/user/profile', '/api/user/profile/:userId'], (_req, res) => {
-    res.json({ success: true, data: { user: demoUser, ...demoUser } });
+  app.get(['/api/auth/profile', '/auth/profile', '/api/user/me', '/api/user/profile'], requireAuth, (req, res) => {
+    const user = getReqUser(req)!;
+    const safe = sanitizeUser(user);
+    res.json({ success: true, data: { user: safe, ...safe } });
   });
 
-  app.put(['/api/auth/profile', '/auth/profile', '/api/user/profile'], (req, res) => {
-    Object.assign(demoUser, req.body || {});
-    res.json({ success: true, data: { user: demoUser, ...demoUser } });
+  app.get('/api/user/profile/:userId', (req, res) => {
+    const target = usersById.get(String(req.params.userId));
+    if (!target) {
+      res.status(404).json({ success: false, message: 'User not found' });
+      return;
+    }
+    const pub = { id: target.id, _id: target._id, username: target.username, name: target.name, avatar: target.avatar, xp: target.xp, streak: target.streak, activeLanguage: target.activeLanguage };
+    res.json({ success: true, data: { user: pub, ...pub } });
+  });
+
+  app.put(['/api/auth/profile', '/auth/profile', '/api/user/profile'], requireAuth, (req, res) => {
+    const user = getReqUser(req)!;
+    const body = (req.body || {}) as Record<string, unknown>;
+    if (typeof body.username === 'string' && body.username.trim()) user.username = body.username.trim().slice(0, 60);
+    if (typeof body.name === 'string' && body.name.trim()) user.name = body.name.trim().slice(0, 60);
+    if (typeof body.activeLanguage === 'string' && body.activeLanguage.trim()) user.activeLanguage = body.activeLanguage.trim().toUpperCase();
+    if (typeof body.dailyGoal === 'number' && Number.isFinite(body.dailyGoal) && body.dailyGoal >= 5 && body.dailyGoal <= 200) {
+      user.dailyGoal = Math.round(body.dailyGoal);
+    }
+    syncAdminUserStore(user);
+    saveState();
+    const safe = sanitizeUser(user);
+    res.json({ success: true, data: { user: safe, ...safe } });
   });
 
   app.get(['/api/user/stats', '/api/user/stats/:userId'], (_req, res) => {
@@ -699,14 +1039,24 @@ async function createAppServer() {
     });
 
     const mappedExercises = l.exercises.map((ex, eIdx) => {
+      const exWordRaw = String((ex as { word?: string }).word || ex.correctAnswer || '').trim();
       const vocabHit = mappedVocab.find(
         (v) =>
-          v.word.toLowerCase() === String(ex.correctAnswer || '').toLowerCase() ||
+          v.word.toLowerCase() === exWordRaw.toLowerCase() ||
           String(ex.prompt || '').toLowerCase().includes(v.word.toLowerCase())
       ) || mappedVocab[eIdx % Math.max(1, mappedVocab.length)];
       const exDialect = cleanDialect((ex as { dialect?: string }).dialect ?? vocabHit?.dialect ?? lessonDialect);
       const mappedType: string = ex.type === 'sentence-builder' ? 'reorder' : ex.type;
-      const exAudio = (vocabHit && vocabHit.audioUrl) || null;
+      const phraseRec = exWordRaw
+        ? audioRecordingsMap.get(`phrase:${lessonLang}:${exWordRaw.toLowerCase()}`)
+        : undefined;
+      const idRec = (ex as { wordId?: string }).wordId ? audioRecordingsMap.get(String((ex as { wordId?: string }).wordId)) : undefined;
+      // Only approved clips exist in audioRecordingsMap; pending/rejected NEVER appear here.
+      const resolvedAudioRec = mappedType === 'listening'
+        ? (phraseRec || idRec || (vocabHit?.audioUrl ? { url: vocabHit.audioUrl, dialect: vocabHit.dialect } : undefined))
+        : (vocabHit?.audioUrl ? { url: vocabHit.audioUrl, dialect: vocabHit.dialect } : undefined);
+      const exAudio = resolvedAudioRec?.url || null;
+      const resolvedDialect = cleanDialect(resolvedAudioRec?.dialect ?? exDialect);
       const correctStr = ex.correctAnswer || (ex.wordTiles ? ex.wordTiles.join(' ') : `Practice ${eIdx + 1}`);
       const tiles = ex.wordTiles && ex.wordTiles.length > 0
         ? ex.wordTiles
@@ -732,10 +1082,10 @@ async function createAppServer() {
         ...ex,
         type: mappedType,
         originalType: ex.type,
-        dialect: exDialect,
+        dialect: resolvedDialect,
         wordId: vocabHit?.id || ex.id,
-        word: vocabHit?.word || correctStr,
-        howItSounds: vocabHit?.howItSounds || (ex as { howItSounds?: string }).howItSounds || '',
+        word: (ex as { word?: string }).word || vocabHit?.word || correctStr,
+        howItSounds: (ex as { howItSounds?: string }).howItSounds || vocabHit?.howItSounds || '',
         soundTip: vocabHit?.soundTip || '',
         audioUrl: exAudio,
         audioAvailable: Boolean(exAudio),
@@ -826,11 +1176,20 @@ async function createAppServer() {
     const status = typeof req.query.status === 'string' ? req.query.status.toLowerCase() : '';
     const limitNum = Number(req.query.limit || 0);
 
+    const reqUser = getAuthUser(req);
+    const isReviewer = Boolean(reqUser && REVIEWER_ROLES.has(reqUser.role));
+
     let all: Array<Record<string, unknown>> = [
-      ...customLessons.filter((cl) => cl.lang === lang).map((cl) => ({ ...cl })),
+      ...customLessons
+        .filter((cl) => cl.lang === lang && (isReviewer || cl.status === 'published' || publishedLessonIds.has(cl.id)))
+        .map((cl) => ({ ...cl })),
       ...units.flatMap((u) => u.lessons).map(mapExpoLesson)
     ];
     if (status === 'draft') {
+      if (!isReviewer) {
+        res.status(403).json({ success: false, message: 'Reviewer permission required to view draft lessons.' });
+        return;
+      }
       all = customLessons.filter((cl) => cl.status === 'draft' && !publishedLessonIds.has(cl.id));
     } else if (unitId) {
       const unitMatched = units.find((u) => u.id === unitId);
@@ -844,16 +1203,16 @@ async function createAppServer() {
     res.json({ success: true, data: all, lessons: all });
   });
 
-  app.post('/api/lessons', (req, res) => {
+  app.post('/api/lessons', requireReviewer, (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const id = `lesson-custom-${Date.now()}`;
-    const lang = String(body.language || body.lang || getRequestedLang(req)).toUpperCase().startsWith('OGB') ? 'OGBIA' : 'IZON';
+    const lang = String(body.language || body.lang || getRequestedLang(req)).toUpperCase();
     const created = {
       ...body,
       id,
       _id: id,
       lang,
-      status: body.isPublished === false ? 'draft' : String(body.status || 'published'),
+      status: body.isPublished === false ? 'draft' : String(body.status || 'draft'),
       createdAt: new Date().toISOString()
     };
     customLessons.unshift(created);
@@ -861,7 +1220,7 @@ async function createAppServer() {
     res.status(201).json({ success: true, message: 'Lesson created', data: created });
   });
 
-  app.put('/api/lessons/:id', (req, res) => {
+  app.put('/api/lessons/:id', requireReviewer, (req, res) => {
     const id = String(req.params.id);
     const idx = customLessons.findIndex((l) => l.id === id || l._id === id);
     if (idx >= 0) {
@@ -872,7 +1231,7 @@ async function createAppServer() {
     res.status(404).json({ success: false, message: 'Lesson not found' });
   });
 
-  app.delete('/api/lessons/:id', (req, res) => {
+  app.delete('/api/lessons/:id', requireAdmin, (req, res) => {
     const id = String(req.params.id);
     const idx = customLessons.findIndex((l) => l.id === id || l._id === id);
     if (idx >= 0) {
@@ -884,7 +1243,7 @@ async function createAppServer() {
     res.status(404).json({ success: false, message: 'Lesson not found' });
   });
 
-  app.post('/api/lessons/:id/publish', (req, res) => {
+  app.post('/api/lessons/:id/publish', requireReviewer, (req, res) => {
     const id = String(req.params.id);
     publishedLessonIds.add(id);
     const found = customLessons.find((l) => l.id === id || l._id === id);
@@ -892,17 +1251,20 @@ async function createAppServer() {
     res.json({ success: true, message: 'Lesson published', data: found || { id, status: 'published' } });
   });
 
-  app.get('/api/lessons/stats/overview', (_req, res) => {
+  app.get('/api/lessons/stats/overview', (req, res) => {
+    const user = getAuthUser(req);
     const total =
       getCurriculum('IZON').flatMap((u) => u.lessons).length +
       getCurriculum('OGBIA').flatMap((u) => u.lessons).length +
-      customLessons.length;
-    res.json({ success: true, data: { total, completed: completedLessonsSet.size } });
+      customLessons.filter((l) => l.status === 'published' || publishedLessonIds.has(l.id)).length;
+    res.json({ success: true, data: { total, completed: user ? user.completedLessons.length : completedLessonsSet.size } });
   });
 
   app.get('/api/lessons/:id/progress', (req, res) => {
-    const done = completedLessonsSet.has(String(req.params.id));
-    res.json({ success: true, data: { lessonId: req.params.id, completed: done, progress: done ? 100 : 0 } });
+    const user = getAuthUser(req);
+    const lessonId = String(req.params.id);
+    const done = user ? user.completedLessons.includes(lessonId) : completedLessonsSet.has(lessonId);
+    res.json({ success: true, data: { lessonId, completed: done, progress: done ? 100 : 0 } });
   });
 
   app.get(['/api/lessons/:id', '/api/public/lessons/:id'], (req, res) => {
@@ -916,21 +1278,53 @@ async function createAppServer() {
     res.json({ success: true, data: mapExpoLesson(found, 0) });
   });
 
-  app.post(['/api/lessons/:id/complete', '/api/progress/lesson/:id'], (req, res) => {
+  app.post(['/api/lessons/:id/complete', '/api/progress/lesson/:id'], requireAuth, (req, res) => {
+    const user = getReqUser(req)!;
     const lessonId = String(req.params.id);
+    const alreadyCompleted = user.completedLessons.includes(lessonId);
+    const xpEarned = alreadyCompleted ? 0 : 25;
+    if (!alreadyCompleted) {
+      user.completedLessons.push(lessonId);
+    }
     completedLessonsSet.add(lessonId);
-    demoUser.xp += 25;
-    demoUser.points += 25;
+    if (xpEarned > 0) {
+      user.xp = (user.xp || 0) + xpEarned;
+      user.points = (user.points || 0) + xpEarned;
+    }
+    const today = todayIso();
+    if (user.dailyProgressDate !== today) {
+      user.dailyProgressDate = today;
+      user.dailyProgress = 0;
+    }
+    if (xpEarned > 0) {
+      user.dailyProgress = (user.dailyProgress || 0) + xpEarned;
+    }
+    if (user.lastActiveDate !== today) {
+      const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      user.streak = user.lastActiveDate === yesterday ? (user.streak || 0) + 1 : Math.max(1, user.streak || 1);
+      user.longestStreak = Math.max(user.longestStreak || 0, user.streak);
+      user.lastActiveDate = today;
+    }
+    syncAdminUserStore(user);
+    saveState();
     res.json({
       success: true,
       data: {
         lessonId,
         completed: true,
-        xpEarned: 25,
-        totalXp: demoUser.xp,
-        rewards: { pointsEarned: 25, experienceEarned: 25 },
+        alreadyCompleted,
+        xpEarned,
+        totalXp: user.xp,
+        streak: user.streak,
+        dailyGoal: user.dailyGoal,
+        dailyProgress: user.dailyProgress,
+        rewards: { pointsEarned: xpEarned, experienceEarned: xpEarned },
         statistics: { score: Number(req.body?.score ?? 100), timeSpent: Number(req.body?.timeSpent ?? 60) },
-        feedback: ['Great progress building your vocabulary!'],
+        feedback: [
+          alreadyCompleted
+            ? 'Review complete! XP is awarded once per lesson.'
+            : 'Great progress building your vocabulary!'
+        ],
         nextLesson: null
       }
     });
@@ -1014,29 +1408,34 @@ async function createAppServer() {
       res.status(400).json({ success: false, message: 'Please provide both the native word and English meaning.' });
       return;
     }
-    const lang = String(body.languageCode || body.lang || getRequestedLang(req)).toUpperCase().startsWith('OGB') ? 'OGBIA' : 'IZON';
-    const id = `mod-vocab-${Date.now()}`;
+    const lang = String(body.languageCode || body.lang || getRequestedLang(req)).trim().toUpperCase();
+    const id = `mod-vocab-${crypto.randomUUID()}`;
+    const reqUser = getAuthUser(req);
     const entry: ModerationItem = {
       _id: id,
       id,
       kind: 'vocabulary',
       status: 'pending',
+      visibility: 'private',
       languageCode: lang,
       dialect: cleanDialect(body.dialect),
       word,
       english,
       howItSounds: String(body.howItSounds || body.pronunciation || '').trim(),
       contextNote: String(body.contextNote || body.example || 'Submitted for Content Studio review').trim(),
-      contributorName: String(body.contributorName || demoUser.username || 'Community Contributor').trim(),
+      permissionToPublish: body.permissionToPublish === true || body.permissionToPublish === 'true',
+      contributorId: reqUser?.id,
+      contributorName: String(reqUser?.username || body.contributorName || 'Community Contributor').trim(),
       createdAt: new Date().toISOString()
     };
     moderationQueue.unshift(entry);
+    saveState();
     res.status(201).json({
       success: true,
       queued: true,
       status: 'pending',
       message: 'Submitted to Content Studio for moderation before going live.',
-      data: entry
+      data: sanitizeModerationForContributor(entry)
     });
   });
 
@@ -1099,47 +1498,151 @@ async function createAppServer() {
     res.json({ success: true, message: 'Audio request logged for native speakers.', data: record });
   });
 
-  app.post('/api/upload/audio', (req, res) => {
+  const ALLOWED_AUDIO_MIME: Record<string, string> = {
+    'audio/webm': 'webm',
+    'audio/mp4': 'm4a',
+    'audio/m4a': 'm4a',
+    'audio/x-m4a': 'm4a',
+    'audio/mpeg': 'mp3',
+    'audio/mp3': 'mp3',
+    'audio/ogg': 'ogg',
+    'audio/wav': 'wav',
+    'audio/x-wav': 'wav',
+    'audio/aac': 'aac'
+  };
+
+  app.post('/api/upload/audio', requireAuth, (req, res) => {
+    const user = getReqUser(req)!;
     const body = (req.body || {}) as Record<string, unknown>;
-    const word = String(body.word || '').trim();
-    const english = String(body.english || '').trim();
+    const word = String(body.word || body.phrase || '').trim();
+    const english = String(body.english || body.englishMeaning || '').trim();
     const wordId = String(body.wordId || '').trim() || undefined;
-    const rawUrl = String(body.audioUrl || body.audioDataUrl || body.uri || '').trim();
-    if (!word) {
-      res.status(400).json({ success: false, message: 'Please specify the word or phrase being recorded.' });
+    const languageCode = String(body.languageCode || body.lang || '').trim().toUpperCase();
+    const dialect = cleanDialect(body.dialect);
+    const permissionToPublish = body.permissionToPublish === true || body.permissionToPublish === 'true';
+    const rawDataUrl = String(body.audioDataUrl || body.audioUrl || '').trim();
+
+    if (!languageCode) {
+      res.status(400).json({ success: false, message: 'Language is required.' });
       return;
     }
-    // Accept safe http(s) URLs or audio data URLs only (block javascript: / arbitrary schemes)
-    const safeUrl =
-      rawUrl && (rawUrl.startsWith('data:audio/') || rawUrl.startsWith('https://') || rawUrl.startsWith('http://') || rawUrl.startsWith('/'))
-        ? rawUrl
-        : `data:audio/webm;base64,pending-${Date.now()}`;
-    const lang = String(body.lang || body.languageCode || getRequestedLang(req)).toUpperCase().startsWith('OGB') ? 'OGBIA' : 'IZON';
-    const id = `mod-audio-${Date.now()}`;
+    if (!dialect) {
+      res.status(400).json({ success: false, message: 'Dialect/clan is required. We never guess a dialect.' });
+      return;
+    }
+    if (!word) {
+      res.status(400).json({ success: false, message: 'Phrase in the language is required.' });
+      return;
+    }
+    if (!english) {
+      res.status(400).json({ success: false, message: 'English meaning is required.' });
+      return;
+    }
+    if (!permissionToPublish) {
+      res.status(400).json({ success: false, message: 'Explicit permission to publish is required before submitting audio.' });
+      return;
+    }
+    const match = rawDataUrl.match(/^data:(audio\/[a-z0-9.+-]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/i);
+    if (!match) {
+      res.status(400).json({ success: false, message: 'A real audio recording (base64 data:audio/... URL) is required.' });
+      return;
+    }
+    const mimeType = match[1].toLowerCase();
+    const ext = ALLOWED_AUDIO_MIME[mimeType];
+    if (!ext) {
+      res.status(400).json({ success: false, message: `Unsupported audio format: ${mimeType}` });
+      return;
+    }
+    const audioBuffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+    if (audioBuffer.length < 16 || audioBuffer.length > 5 * 1024 * 1024) {
+      res.status(400).json({ success: false, message: 'Audio clip must be between 16 bytes and 5MB.' });
+      return;
+    }
+
+    const id = `mod-audio-${crypto.randomUUID()}`;
+    const privateFileName = `${id}.${ext}`;
+    const filePath = resolvePrivateAudioPath(privateFileName);
+    if (!filePath) {
+      res.status(500).json({ success: false, message: 'Could not allocate private storage path.' });
+      return;
+    }
+    fs.writeFileSync(filePath, audioBuffer, { mode: 0o600 });
+
     const entry: ModerationItem = {
       _id: id,
       id,
       kind: 'audio',
       status: 'pending',
-      languageCode: lang,
-      dialect: cleanDialect(body.dialect),
+      visibility: 'private',
+      languageCode,
+      dialect,
       wordId,
       word,
       english,
       howItSounds: String(body.howItSounds || '').trim(),
-      contextNote: String(body.note || body.contextNote || 'Native speaker audio recording pending review').trim(),
-      audioUrl: safeUrl,
-      contributorName: String(body.contributorName || demoUser.username || 'Native Speaker').trim(),
+      contextNote: String(body.note || body.contextNote || 'Native speaker audio recording pending private reviewer approval.').trim(),
+      permissionToPublish: true,
+      privateFileName,
+      mimeType,
+      contributorId: user.id,
+      contributorName: String(user.username || 'Native Speaker').trim(),
       createdAt: new Date().toISOString()
     };
     moderationQueue.unshift(entry);
+    saveState();
     res.status(201).json({
       success: true,
       queued: true,
       status: 'pending',
-      message: 'Recording submitted to Content Studio for admin approval.',
-      data: entry
+      visibility: 'private',
+      message: 'Recording saved privately and submitted to Content Studio for reviewer approval.',
+      data: sanitizeModerationForContributor(entry)
     });
+  });
+
+  // Private reviewer-only audio stream (pending, rejected, or approved)
+  app.get('/api/admin/audio/:id/stream', requireReviewer, (req, res) => {
+    const id = String(req.params.id || '');
+    const item = moderationQueue.find((m) => (m.id === id || m._id === id) && m.kind === 'audio');
+    if (!item || !item.privateFileName) {
+      res.status(404).json({ success: false, message: 'Private recording not found.' });
+      return;
+    }
+    const filePath = resolvePrivateAudioPath(item.privateFileName);
+    if (!filePath || !fs.existsSync(filePath)) {
+      res.status(404).json({ success: false, message: 'Recording file not available.' });
+      return;
+    }
+    res.setHeader('Content-Type', item.mimeType || 'audio/webm');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    fs.createReadStream(filePath).pipe(res);
+  });
+
+  // Learner-facing stream: ONLY serves approved, published clips with explicit speaker permission
+  app.get('/api/audio/approved/:id/stream', (req, res) => {
+    const id = String(req.params.id || '');
+    const item = moderationQueue.find(
+      (m) =>
+        (m.id === id || m._id === id) &&
+        m.kind === 'audio' &&
+        m.status === 'approved' &&
+        m.publishedToLive === true &&
+        m.permissionToPublish === true
+    );
+    if (!item || !item.privateFileName) {
+      res.status(404).json({ success: false, message: 'Approved audio clip not found.' });
+      return;
+    }
+    const filePath = resolvePrivateAudioPath(item.privateFileName);
+    if (!filePath || !fs.existsSync(filePath)) {
+      res.status(404).json({ success: false, message: 'Audio file not available.' });
+      return;
+    }
+    res.setHeader('Content-Type', item.mimeType || 'audio/webm');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    fs.createReadStream(filePath).pipe(res);
   });
 
   app.get(['/api/vocabulary/category/:category', '/api/public/vocabulary/category/:category'], (req, res) => {
@@ -1172,7 +1675,7 @@ async function createAppServer() {
     });
   });
 
-  app.put('/api/vocabulary/:id', (req, res) => {
+  app.put('/api/vocabulary/:id', requireReviewer, (req, res) => {
     const id = String(req.params.id);
     const patch = (req.body || {}) as Record<string, unknown>;
     const existingLive = approvedLiveVocab.find((v) => v.id === id);
@@ -1193,7 +1696,7 @@ async function createAppServer() {
     res.json({ success: true, message: 'Vocabulary updated', data: { id, ...merged } });
   });
 
-  app.delete('/api/vocabulary/:id', (req, res) => {
+  app.delete('/api/vocabulary/:id', requireAdmin, (req, res) => {
     const id = String(req.params.id);
     const liveIdx = approvedLiveVocab.findIndex((v) => v.id === id);
     if (liveIdx >= 0) approvedLiveVocab.splice(liveIdx, 1);
@@ -1202,7 +1705,7 @@ async function createAppServer() {
     res.json({ success: true, message: 'Vocabulary entry deleted' });
   });
 
-  app.post('/api/vocabulary/:id/verify', (req, res) => {
+  app.post('/api/vocabulary/:id/verify', requireReviewer, (req, res) => {
     const id = String(req.params.id);
     verifiedVocabIds.add(id);
     res.json({ success: true, message: 'Vocabulary entry verified', data: { id, verified: true } });
@@ -1225,33 +1728,35 @@ async function createAppServer() {
   });
 
   // Progress, Gamification & Leaderboard
-  app.get(['/api/progress', '/api/progress/stats', '/api/progress/stats/detailed'], (_req, res) => {
+  app.get(['/api/progress', '/api/progress/stats', '/api/progress/stats/detailed'], (req, res) => {
+    const user = getAuthUser(req) || demoUser;
+    const completedList = user.completedLessons || [];
+    const today = todayIso();
+    const dailyProg = user.dailyProgressDate === today ? (user.dailyProgress || 0) : 0;
     const badgesList = [
       { _id: 'b1', name: 'First Greeting', title: 'First Greeting', description: 'Learned your first greeting', icon: '🌿', tier: 'gold', unlocked: true, progress: 100 },
       { _id: 'b2', name: 'River Explorer', title: 'River Explorer', description: 'Started a regional language track', icon: '🛶', tier: 'silver', unlocked: true, progress: 100 },
-      { _id: 'b3', name: 'Proverb Keeper', title: 'Proverb Keeper', description: 'Complete your first lesson', icon: '📜', tier: 'bronze', unlocked: completedLessonsSet.size > 0, progress: completedLessonsSet.size > 0 ? 100 : 25 }
+      { _id: 'b3', name: 'Proverb Keeper', title: 'Proverb Keeper', description: 'Complete your first lesson', icon: '📜', tier: 'bronze', unlocked: completedList.length > 0, progress: completedList.length > 0 ? 100 : 25 }
     ];
     res.json({
       success: true,
       data: {
         progress: {
-          currentStreak: demoUser.streak,
-          totalPoints: demoUser.xp,
-          dailyProgress: Math.min(demoUser.dailyGoal, 10 + completedLessonsSet.size * 5),
-          dailyGoal: demoUser.dailyGoal,
-          completedLessons: Array.from(completedLessonsSet),
-          lessonProgress: [
-            { lessonTitle: 'Greetings & Respect', score: 92, attempts: 1, timeSpent: 300 },
-            { lessonTitle: 'Everyday Family Words', score: 88, attempts: 1, timeSpent: 240 }
-          ],
+          currentStreak: user.streak || 0,
+          longestStreak: user.longestStreak || user.streak || 0,
+          totalPoints: user.xp || 0,
+          dailyProgress: dailyProg,
+          dailyGoal: user.dailyGoal || 20,
+          completedLessons: completedList,
+          lessonProgress: completedList.map((lid) => ({ lessonId: lid, lessonTitle: lid, score: 100, attempts: 1, timeSpent: 120 })),
           achievements: {
             allBadges: badgesList
           }
         },
         statistics: {
-          averageScore: 92,
-          lessonsCompleted: completedLessonsSet.size,
-          wordsLearned: 24 + completedLessonsSet.size * 5
+          averageScore: completedList.length > 0 ? 100 : 0,
+          lessonsCompleted: completedList.length,
+          wordsLearned: completedList.length * 5
         }
       }
     });
@@ -1414,53 +1919,95 @@ async function createAppServer() {
     res.json({ success: true, data: post?.replies || [] });
   });
 
-  app.get('/api/community/contributions/me', (_req, res) => {
-    res.json({ success: true, data: moderationQueue.filter((m) => m.contributorName === demoUser.username) });
+  app.get('/api/community/contributions/me', requireAuth, (req, res) => {
+    const user = getReqUser(req)!;
+    res.json({
+      success: true,
+      data: moderationQueue
+        .filter((m) => m.contributorId === user.id || m.contributorName === user.username)
+        .map(sanitizeModerationForContributor)
+    });
   });
 
-  app.get('/api/community/contributions/pending', (_req, res) => {
-    res.json({ success: true, data: moderationQueue.filter((m) => m.status === 'pending') });
+  app.get('/api/community/contributions/pending', requireReviewer, (_req, res) => {
+    res.json({
+      success: true,
+      data: moderationQueue.filter((m) => m.status === 'pending').map(sanitizeModerationForReviewer)
+    });
   });
 
-  const handleModeration = (req: express.Request, res: express.Response) => {
+  const handleModeration: express.RequestHandler = (req, res) => {
+    const reviewer = getReqUser(req);
     const id = String(req.params.id || '');
-    const body = (req.body || {}) as { action?: string; status?: string; dialect?: string; publishToLive?: boolean };
-    const rawAction = String(body.action || body.status || 'approve').toLowerCase();
+    const body = (req.body || {}) as { action?: string; status?: string; dialect?: string; publishToLive?: boolean; reason?: string };
+    const rawAction = String(body.action || body.status || '').toLowerCase();
+    if (!['approve', 'approved', 'reject', 'rejected'].includes(rawAction)) {
+      res.status(400).json({ success: false, message: 'Action must be "approve" or "reject".' });
+      return;
+    }
     const item = moderationQueue.find((m) => m.id === id || m._id === id);
     if (!item) {
       res.status(404).json({ success: false, message: 'Moderation item not found.' });
       return;
     }
     const taggedDialect = cleanDialect(body.dialect) ?? item.dialect;
-    item.dialect = taggedDialect;
     item.reviewedAt = new Date().toISOString();
+    item.reviewedBy = reviewer?.id || 'reviewer';
 
     if (rawAction === 'reject' || rawAction === 'rejected') {
       item.status = 'rejected';
-      res.json({ success: true, message: 'Item rejected.', data: item });
+      item.visibility = 'private';
+      item.publishedToLive = false;
+      item.rejectionReason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : undefined;
+      if (taggedDialect) item.dialect = taggedDialect;
+      // Guarantee rejected clip is removed from any live lookup key
+      for (const [k, rec] of Array.from(audioRecordingsMap.entries())) {
+        if (rec.clipId === item.id) audioRecordingsMap.delete(k);
+      }
+      saveState();
+      res.json({ success: true, message: 'Item rejected and kept private.', data: sanitizeModerationForReviewer(item) });
       return;
     }
 
+    if (item.kind === 'audio' && item.permissionToPublish !== true) {
+      res.status(400).json({ success: false, message: 'Cannot approve audio without explicit speaker permission to publish.' });
+      return;
+    }
+    if (item.kind === 'audio' && !taggedDialect) {
+      res.status(400).json({ success: false, message: 'Dialect must be confirmed before approving audio. We never guess a dialect.' });
+      return;
+    }
+
+    item.dialect = taggedDialect;
     item.status = 'approved';
     const shouldPublish = body.publishToLive !== false;
     if (shouldPublish) {
       item.publishedToLive = true;
-      if (item.kind === 'audio' && item.audioUrl) {
+      item.visibility = 'public';
+      if (item.kind === 'audio' && item.privateFileName) {
+        const publicStreamUrl = `/api/audio/approved/${item.id}/stream`;
         const targetId = item.wordId || (() => {
           const hit = getVocabulary(item.languageCode, 'all', '').find(
             (v) => v.word.toLowerCase() === item.word.toLowerCase()
           );
           return hit?.id || `live-aud-${item.id}`;
         })();
-        audioRecordingsMap.set(targetId, {
-          url: item.audioUrl,
+        const record: ApprovedAudioRecord = {
+          clipId: item.id,
+          url: publicStreamUrl,
+          word: item.word,
+          wordId: targetId,
+          languageCode: item.languageCode,
           dialect: taggedDialect,
           uploadedBy: item.contributorName,
           approvedAt: item.reviewedAt
-        });
+        };
+        audioRecordingsMap.set(targetId, record);
+        // Also index by exact normalized language + phrase so lessons (e.g. izon-u1-l1 Seridou) bind cleanly
+        audioRecordingsMap.set(`phrase:${item.languageCode.toUpperCase()}:${item.word.trim().toLowerCase()}`, record);
       }
       if (item.kind === 'vocabulary' || item.kind === 'phrase') {
-        const normLang = item.languageCode.toUpperCase().startsWith('OGB') ? 'OGBIA' : 'IZON';
+        const normLang = item.languageCode.toUpperCase();
         const liveId = `live-${item.id}`;
         if (!approvedLiveVocab.some((v) => v.id === liveId)) {
           approvedLiveVocab.unshift({
@@ -1472,28 +2019,20 @@ async function createAppServer() {
             dialect: taggedDialect,
             example: item.word,
             exampleEnglish: item.english,
-            lang: normLang,
-            audioUrl: item.audioUrl
-          });
-        }
-        if (item.audioUrl) {
-          audioRecordingsMap.set(liveId, {
-            url: item.audioUrl,
-            dialect: taggedDialect,
-            uploadedBy: item.contributorName,
-            approvedAt: item.reviewedAt
+            lang: normLang
           });
         }
       }
     }
+    saveState();
     res.json({
       success: true,
       message: shouldPublish ? 'Approved and published to live content.' : 'Approved (not yet published).',
-      data: item
+      data: sanitizeModerationForReviewer(item)
     });
   };
 
-  app.post(['/api/community/contributions/:id/review'], handleModeration);
+  app.post(['/api/community/contributions/:id/review'], requireReviewer, handleModeration);
 
   app.get('/api/community/discussions/:id', (req, res) => {
     const post = communityPosts.find((p) => p.id === req.params.id || p._id === req.params.id);
@@ -2194,33 +2733,42 @@ async function createAppServer() {
       return;
     }
 
-    const langCode = (body.languageCode || 'EPIE').toUpperCase();
+    const langCode = String(body.languageCode || '').trim().toUpperCase();
+    if (!langCode) {
+      res.status(400).json({ error: 'Please specify the language.' });
+      return;
+    }
+    const reqUser = getAuthUser(req);
     const saved = addContribution({
       languageCode: langCode,
       phrase: body.phrase.trim(),
       englishMeaning: body.englishMeaning.trim(),
       howItSounds: (body.howItSounds || '').trim(),
       contextNote: (body.contextNote || 'Shared by a community learner (pending moderation)').trim(),
-      contributorName: (body.contributorName || 'Heritage Learner').trim()
+      contributorName: String(reqUser?.username || body.contributorName || 'Heritage Learner').trim()
     });
 
     // Always route community contributions into ContentStudio moderation queue — not directly live in lessons/vocab
-    const modId = `mod-contrib-${Date.now()}`;
+    const modId = `mod-contrib-${crypto.randomUUID()}`;
     const modEntry: ModerationItem = {
       _id: modId,
       id: modId,
       kind: 'phrase',
       status: 'pending',
+      visibility: 'private',
       languageCode: langCode,
       dialect: cleanDialect(body.dialect),
       word: saved.phrase,
       english: saved.englishMeaning,
       howItSounds: saved.howItSounds,
       contextNote: saved.contextNote,
+      permissionToPublish: true,
+      contributorId: reqUser?.id,
       contributorName: saved.contributorName,
       createdAt: saved.createdAt
     };
     moderationQueue.unshift(modEntry);
+    saveState();
 
     res.status(201).json({
       success: true,
@@ -2228,7 +2776,7 @@ async function createAppServer() {
       status: 'pending',
       message: 'Submitted to Content Studio for moderation review.',
       contribution: saved,
-      moderationItem: modEntry
+      moderationItem: sanitizeModerationForContributor(modEntry)
     });
   });
 
@@ -2256,19 +2804,30 @@ async function createAppServer() {
     res.json({ success: true, message: 'Updated' });
   });
 
-  app.post(['/api/culture/admin/content', '/api/culture/admin/proverbs', '/api/culture/admin/proverbs/:id/verify'], (_req, res) => {
+  app.post(['/api/culture/admin/content', '/api/culture/admin/proverbs', '/api/culture/admin/proverbs/:id/verify'], requireReviewer, (_req, res) => {
     res.json({ success: true, message: 'Created' });
   });
 
-  app.put(['/api/culture/admin/content/:id', '/api/culture/admin/proverbs/:id'], (_req, res) => {
+  app.put(['/api/culture/admin/content/:id', '/api/culture/admin/proverbs/:id'], requireReviewer, (_req, res) => {
     res.json({ success: true, message: 'Updated' });
   });
 
-  app.delete('/api/culture/admin/proverbs/:id', (_req, res) => {
+  app.delete('/api/culture/admin/proverbs/:id', requireAdmin, (_req, res) => {
     res.json({ success: true, message: 'Deleted' });
   });
 
-  app.get('/api/admin/dashboard', (_req, res) => {
+  // Honest Biseni 100-slot preservation template (no invented words/pronunciations/audio)
+  app.get('/api/preservation/biseni/template', (_req, res) => {
+    const templatePath = path.resolve(rootDir, 'server', 'data', 'biseni_preservation_template.json');
+    if (!fs.existsSync(templatePath)) {
+      res.status(404).json({ success: false, message: 'Biseni template not found.' });
+      return;
+    }
+    const raw = JSON.parse(fs.readFileSync(templatePath, 'utf8'));
+    res.json({ success: true, data: raw });
+  });
+
+  app.get('/api/admin/dashboard', requireReviewer, (_req, res) => {
     const pendingCount = moderationQueue.filter((m) => m.status === 'pending').length;
     const izonPriority = buildPriorityAudioItems('IZON');
     const totalLessons =
@@ -2292,34 +2851,47 @@ async function createAppServer() {
     });
   });
 
-  app.get(['/api/admin/content/pending', '/api/admin/contributions/pending'], (_req, res) => {
-    res.json({ success: true, data: moderationQueue.filter((m) => m.status === 'pending') });
+  app.get(['/api/admin/content/pending', '/api/admin/contributions/pending'], requireReviewer, (_req, res) => {
+    res.json({
+      success: true,
+      data: moderationQueue.filter((m) => m.status === 'pending').map(sanitizeModerationForReviewer)
+    });
   });
 
-  app.get('/api/admin/pending-audio', (_req, res) => {
-    res.json({ success: true, data: moderationQueue.filter((m) => m.kind === 'audio' && m.status === 'pending') });
+  app.get('/api/admin/moderation/all', requireReviewer, (_req, res) => {
+    res.json({
+      success: true,
+      data: moderationQueue.map(sanitizeModerationForReviewer)
+    });
   });
 
-  app.post('/api/admin/content/moderate/:id', handleModeration);
+  app.get('/api/admin/pending-audio', requireReviewer, (_req, res) => {
+    res.json({
+      success: true,
+      data: moderationQueue.filter((m) => m.kind === 'audio' && m.status === 'pending').map(sanitizeModerationForReviewer)
+    });
+  });
 
-  app.get('/api/admin/content/stats', (_req, res) => {
+  app.post('/api/admin/content/moderate/:id', requireReviewer, handleModeration);
+
+  app.get('/api/admin/content/stats', requireReviewer, (_req, res) => {
     res.json({
       success: true,
       data: {
         pending: moderationQueue.filter((m) => m.status === 'pending').length,
         approved: moderationQueue.filter((m) => m.status === 'approved').length,
         rejected: moderationQueue.filter((m) => m.status === 'rejected').length,
-        liveAudioCount: audioRecordingsMap.size,
+        liveAudioCount: new Set(Array.from(audioRecordingsMap.values()).map((r) => r.clipId)).size,
         requestedAudioCount: audioRequestsMap.size
       }
     });
   });
 
-  app.get('/api/admin/users', (_req, res) => {
+  app.get('/api/admin/users', requireReviewer, (_req, res) => {
     res.json({ success: true, data: [...adminUsersStore.values()] });
   });
 
-  app.get('/api/admin/users/contributors/top', (_req, res) => {
+  app.get('/api/admin/users/contributors/top', requireReviewer, (_req, res) => {
     const counts = new Map<string, number>();
     for (const m of moderationQueue) {
       counts.set(m.contributorName, (counts.get(m.contributorName) || 0) + 1);
@@ -2331,7 +2903,7 @@ async function createAppServer() {
     res.json({ success: true, data: top });
   });
 
-  app.get('/api/admin/users/:id', (req, res) => {
+  app.get('/api/admin/users/:id', requireReviewer, (req, res) => {
     const user = adminUsersStore.get(String(req.params.id));
     if (!user) {
       res.status(404).json({ success: false, message: 'User not found' });
@@ -2340,7 +2912,7 @@ async function createAppServer() {
     res.json({ success: true, data: user });
   });
 
-  app.put('/api/admin/users/:id', (req, res) => {
+  app.put('/api/admin/users/:id', requireAdmin, (req, res) => {
     const id = String(req.params.id);
     const user = adminUsersStore.get(id);
     if (!user) {
@@ -2348,24 +2920,37 @@ async function createAppServer() {
       return;
     }
     const patch = (req.body || {}) as Record<string, unknown>;
-    const updated = { ...user, ...patch, id: user.id, _id: user._id };
+    const allowedRoles = new Set(['user', 'reviewer', 'moderator', 'admin']);
+    const updated = { ...user, id: user.id, _id: user._id };
+    if (typeof patch.role === 'string' && allowedRoles.has(patch.role)) {
+      updated.role = patch.role;
+      const stored = usersById.get(id);
+      if (stored) stored.role = patch.role as StoredUser['role'];
+    }
     adminUsersStore.set(id, updated);
+    saveState();
     res.json({ success: true, message: 'User updated', data: updated });
   });
 
-  app.delete('/api/admin/users/:id', (req, res) => {
+  app.delete('/api/admin/users/:id', requireAdmin, (req, res) => {
     const id = String(req.params.id);
     if (!adminUsersStore.has(id)) {
       res.status(404).json({ success: false, message: 'User not found' });
       return;
     }
     adminUsersStore.delete(id);
+    const stored = usersById.get(id);
+    if (stored) {
+      usersByEmail.delete(stored.email.toLowerCase());
+      usersById.delete(id);
+    }
+    saveState();
     res.json({ success: true, message: 'User deleted' });
   });
 
   for (const kind of ['courses', 'sections', 'units'] as const) {
     const singular = kind.slice(0, -1) as 'course' | 'section' | 'unit';
-    app.post(`/api/admin/content/${kind}`, (req, res) => {
+    app.post(`/api/admin/content/${kind}`, requireReviewer, (req, res) => {
       const title = String(req.body?.title || req.body?.name || '').trim();
       if (!title) {
         res.status(400).json({ success: false, message: `Title is required for ${singular}.` });
@@ -2384,11 +2969,11 @@ async function createAppServer() {
     });
   }
 
-  app.get('/api/admin/knowledge', (_req, res) => {
+  app.get('/api/admin/knowledge', requireReviewer, (_req, res) => {
     res.json({ success: true, data: knowledgeItems });
   });
 
-  app.post('/api/admin/knowledge', (req, res) => {
+  app.post('/api/admin/knowledge', requireReviewer, (req, res) => {
     const text = String(req.body?.text || '').trim();
     if (!text) {
       res.status(400).json({ success: false, message: 'Knowledge text is required.' });
@@ -2400,7 +2985,7 @@ async function createAppServer() {
     res.status(201).json({ success: true, message: 'Knowledge entry saved', data: item });
   });
 
-  app.put('/api/admin/knowledge/:id', (req, res) => {
+  app.put('/api/admin/knowledge/:id', requireReviewer, (req, res) => {
     const item = knowledgeItems.find((k) => k.id === req.params.id || k._id === req.params.id);
     if (!item) {
       res.status(404).json({ success: false, message: 'Knowledge entry not found' });
@@ -2412,7 +2997,7 @@ async function createAppServer() {
     res.json({ success: true, message: 'Knowledge entry updated', data: item });
   });
 
-  app.delete('/api/admin/knowledge/:id', (req, res) => {
+  app.delete('/api/admin/knowledge/:id', requireAdmin, (req, res) => {
     const idx = knowledgeItems.findIndex((k) => k.id === req.params.id || k._id === req.params.id);
     if (idx < 0) {
       res.status(404).json({ success: false, message: 'Knowledge entry not found' });
@@ -2422,7 +3007,7 @@ async function createAppServer() {
     res.json({ success: true, message: 'Knowledge entry deleted' });
   });
 
-  app.get('/api/admin/analytics', (_req, res) => {
+  app.get('/api/admin/analytics', requireReviewer, (_req, res) => {
     res.json({
       success: true,
       data: {
@@ -2430,18 +3015,18 @@ async function createAppServer() {
         usersCount: adminUsersStore.size,
         completedLessons: completedLessonsSet.size,
         pendingModeration: moderationQueue.filter((m) => m.status === 'pending').length,
-        recordedAudio: audioRecordingsMap.size,
+        recordedAudio: new Set(Array.from(audioRecordingsMap.values()).map((r) => r.clipId)).size,
         requestedAudio: audioRequestsMap.size
       }
     });
   });
 
-  app.get('/api/admin/export/:type', (req, res) => {
+  app.get('/api/admin/export/:type', requireAdmin, (req, res) => {
     const type = String(req.params.type || 'vocabulary').toLowerCase();
     let payload: unknown;
     if (type === 'lessons') payload = { IZON: getCurriculum('IZON'), OGBIA: getCurriculum('OGBIA'), custom: customLessons };
     else if (type === 'users') payload = [...adminUsersStore.values()];
-    else if (type === 'contributions') payload = moderationQueue;
+    else if (type === 'contributions') payload = moderationQueue.map(sanitizeModerationForReviewer);
     else if (type === 'audio') payload = buildPriorityAudioItems('IZON');
     else payload = { IZON: getEnrichedVocabulary('IZON', 'all', ''), OGBIA: getEnrichedVocabulary('OGBIA', 'all', '') };
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -2449,7 +3034,7 @@ async function createAppServer() {
     res.send(JSON.stringify({ exportedAt: new Date().toISOString(), type, data: payload }, null, 2));
   });
 
-  app.post('/api/admin/version', (req, res) => {
+  app.post('/api/admin/version', requireAdmin, (req, res) => {
     const latest = String(req.body?.latestVersion || req.body?.version || '').trim();
     const minSup = String(req.body?.minSupportedVersion || '').trim();
     const updateUrl = String(req.body?.updateUrl || '').trim();

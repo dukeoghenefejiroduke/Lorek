@@ -13,11 +13,13 @@ const axios = require('axios');
 const natural = require('natural');
 const { OpenAI } = require('openai');
 
-// Initialize Groq AI for advanced processing
-const openai = new OpenAI({
-  apiKey: process.env.GROQ_API_KEY,
-  baseURL: 'https://api.groq.com/openai/v1',
-});
+// Initialize Groq AI client only when configured so the server boots cleanly without GROQ_API_KEY
+const openai = process.env.GROQ_API_KEY
+  ? new OpenAI({
+      apiKey: process.env.GROQ_API_KEY,
+      baseURL: 'https://api.groq.com/openai/v1',
+    })
+  : null;
 
 // ============================================================================
 // VOCABULARY MANAGEMENT
@@ -844,6 +846,7 @@ exports.addWordRelation = async (req, res, next) => {
  * Enrich word data with AI
  */
 const enrichWordData = async (data) => {
+  if (!openai) return data;
   try {
     // Use AI to generate additional content
     const completion = await openai.chat.completions.create({
@@ -906,6 +909,7 @@ const enrichWordData = async (data) => {
  * Validate word with AI
  */
 const validateWordWithAI = async (word) => {
+  if (!openai) return { confidence: 0.5, suggestions: [] };
   try {
     const completion = await openai.chat.completions.create({
       model: "openai/gpt-oss-20b",
@@ -950,6 +954,7 @@ const validateWordWithAI = async (word) => {
  * Generate cultural context
  */
 const generateCulturalContext = async (word) => {
+  if (!openai) return null;
   try {
     const completion = await openai.chat.completions.create({
       model: "openai/gpt-oss-20b",

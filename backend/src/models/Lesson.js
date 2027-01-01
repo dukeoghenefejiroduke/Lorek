@@ -137,6 +137,7 @@ const lessonVocabularySchema = new mongoose.Schema({
  * Enhanced exercise schema
  */
 const exerciseSchema = new mongoose.Schema({
+  id: String,
   type: {
     type: String,
     enum: Object.values(EXERCISE_TYPES),
@@ -147,6 +148,17 @@ const exerciseSchema = new mongoose.Schema({
     enum: Object.values(DIFFICULTY),
     default: DIFFICULTY.MEDIUM,
   },
+
+  // Listening / scenario fields (mirrors preview iz-u1-l1-listen structure)
+  word: String,
+  howItSounds: String,
+  audioUrl: {
+    type: String,
+    default: null,
+  },
+  scenarioContext: String,
+  prompt: String,
+  scenarioFeedback: String,
   
   // Core content
   question: {
@@ -160,20 +172,62 @@ const exerciseSchema = new mongoose.Schema({
   // For multiple choice, matching, etc.
   options: [{
     id: String,
+    text: String,
     izon: String,
     english: String,
+    howItSounds: String,
+    tip: String,
     audio: mediaSchema,
     image: mediaSchema,
     isCorrect: Boolean,
     feedback: String, // Explanation why correct/incorrect
   }],
   
-  // For fill-in-blank, translation
+  // Listening accepts string or object answer; non-listening types are strictly validated below.
   correctAnswer: {
-    izon: String,
-    english: String,
-    alternatives: [String], // Acceptable variations
-    regex: String, // For pattern matching
+    type: mongoose.Schema.Types.Mixed,
+    validate: {
+      validator: function(value) {
+        const isValidAnswerObj = (obj) => {
+          if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+          const allowedKeys = new Set(['izon', 'english', 'alternatives', 'regex']);
+          const keys = Object.keys(obj);
+          if (keys.some((k) => !allowedKeys.has(k))) return false;
+          if (obj.izon !== undefined && typeof obj.izon !== 'string') return false;
+          if (obj.english !== undefined && typeof obj.english !== 'string') return false;
+          if (obj.regex !== undefined && typeof obj.regex !== 'string') return false;
+          if (obj.alternatives !== undefined && (!Array.isArray(obj.alternatives) || obj.alternatives.some((a) => typeof a !== 'string'))) return false;
+          return true;
+        };
+
+        const exType = this.type;
+        if (exType === EXERCISE_TYPES.LISTENING) {
+          if (value === undefined || value === null) return true;
+          return (typeof value === 'string' && value.trim().length > 0) || isValidAnswerObj(value);
+        }
+        if (exType === EXERCISE_TYPES.TRANSLATION) {
+          if (!isValidAnswerObj(value)) return false;
+          return Boolean((value.izon && value.izon.trim()) || (value.english && value.english.trim()));
+        }
+        if (exType === EXERCISE_TYPES.FILL_BLANK) {
+          if (typeof value === 'string') return value.trim().length > 0;
+          if (isValidAnswerObj(value)) {
+            return Boolean((value.izon && value.izon.trim()) || (value.english && value.english.trim()));
+          }
+          return false;
+        }
+        if (exType === EXERCISE_TYPES.MULTIPLE_CHOICE) {
+          if (value === undefined || value === null) return true;
+          if (typeof value === 'string') return value.trim().length > 0;
+          return isValidAnswerObj(value);
+        }
+        if (value === undefined || value === null) return true;
+        return typeof value === 'string' || isValidAnswerObj(value);
+      },
+      message: function(props) {
+        return `Invalid correctAnswer shape for exercise type "${this.type}": ${typeof props.value}`;
+      },
+    },
   },
   
   // For matching exercises

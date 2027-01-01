@@ -1,6 +1,6 @@
 import React, { createContext, useState, useEffect, useRef, useCallback } from 'react';
 import { save, get, remove, multiGet, multiSet, multiRemove } from '../services/storage';
-import { authAPI, apiUtils, userAPI } from '../services/api';
+import { authAPI, apiUtils, userAPI, registerSessionExpiredHandler } from '../services/api';
 import * as Crypto from 'expo-crypto';
 import haptics from '../utils/haptics';
 import { Platform, AppState, Alert } from 'react-native';
@@ -34,12 +34,19 @@ export const AuthProvider = ({ children }) => {
   const appStateRef = useRef(AppState.currentState);
 
   useEffect(() => {
+    const unregisterExpired = registerSessionExpiredHandler(() => {
+      setUser(null);
+      setIsAuthenticated(false);
+      setSessionExpiry(null);
+      clearTimers();
+    });
     initializeAuth();
     const unsubscribeNetwork = setupNetworkListener();
     const unsubscribeAppState = setupAppStateListener();
     checkBiometricSupport();
 
     return () => {
+      unregisterExpired();
       clearTimers();
       unsubscribeNetwork();
       unsubscribeAppState();
@@ -65,6 +72,10 @@ export const AuthProvider = ({ children }) => {
 
 const refreshUser = async () => {
   try {
+    const token = await get('token');
+    if (!token) {
+      return null;
+    }
     const response = await userAPI.getSummary();
     const updatedUser = response.data.data.user || response.data.data;
 
@@ -73,7 +84,13 @@ const refreshUser = async () => {
     setUser(updatedUser);
     return updatedUser;
   } catch (error) {
+    const status = error?.status || error?.response?.status;
+    if (error?.silent || error?.type === 'UNAUTHORIZED' || status === 401) {
+      await clearAuthData();
+      return null;
+    }
     console.error('Failed to refresh user stats:', error);
+    return null;
   }
 };
   // Initialize authentication
@@ -222,8 +239,9 @@ const refreshUser = async () => {
     try {
       await authAPI.validateToken();
     } catch (error) {
-      if (error.type === 'UNAUTHORIZED') {
-        await refreshAuthToken();
+      const status = error?.status || error?.response?.status;
+      if (error?.silent || error?.type === 'UNAUTHORIZED' || error?.type === 'GHOST_USER' || status === 401) {
+        await clearAuthData();
       }
     }
   };
@@ -235,39 +253,42 @@ const refreshAuthToken = async (manualToken) => {
     const refreshToken = manualToken || await get('refreshToken');
 
     if (!refreshToken) {
-      if (isAuthenticated) await logout(); 
+      await clearAuthData();
       return null;
     }
 
     // 2. Call the API
     const response = await authAPI.refreshToken({ refreshToken });
+    const payload = response?.data?.data || response?.data || {};
 
-    if (response?.data?.success) {
-      const { token: newToken, refreshToken: newRefreshToken } = response.data;
+    if (response?.data?.success && payload.token) {
+      const { token: newToken, refreshToken: newRefreshToken } = payload;
       
       // Use the 'expiresIn' from server or default to your constant
-      const expiresIn = response.data.expiresIn || (SESSION_TIMEOUT / 1000);
+      const expiresIn = payload.expiresIn || (SESSION_TIMEOUT / 1000);
       const newExpiry = Date.now() + (expiresIn * 1000);
 
       // 3. Update Storage
       const itemsToSet = [
         ['token', newToken],
-        ['refreshToken', newRefreshToken],
         ['sessionExpiry', newExpiry.toString()]
       ];
+      if (newRefreshToken) {
+        itemsToSet.push(['refreshToken', newRefreshToken]);
+      }
       await multiSet(itemsToSet);
 
       // 4. Update State
-      setUser(prev => ({ ...prev })); // Trigger a shallow re-render if needed
+      setUser(prev => (prev ? { ...prev } : prev));
       setIsAuthenticated(true);
       setSessionExpiry(newExpiry);
       
       // 5. Reschedule the next silent refresh
       scheduleTokenRefresh(newExpiry);
       
-      
       return newToken;
     }
+    await clearAuthData();
     return null;
   } catch (error) {
     // 429 means "Wait", not "Log out"
@@ -275,8 +296,8 @@ const refreshAuthToken = async (manualToken) => {
       throw error; 
     }
 
-    // If it's a 401 or invalid token, the party is over.
-    await logout();
+    // Invalid/expired refresh token: clear local session cleanly without extra logout calls.
+    await clearAuthData();
     return null;
   }
 };

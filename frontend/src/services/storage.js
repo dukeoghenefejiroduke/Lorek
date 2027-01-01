@@ -354,6 +354,18 @@ class StorageService {
       });
       
       await AsyncStorage.multiSet(pairs);
+
+      if (this.memoryCacheEnabled) {
+        keyValuePairs.forEach(([key, value], index) => {
+          const [storageKey, serialized] = pairs[index];
+          const parsed = JSON.parse(serialized);
+          this.cache.set(storageKey, {
+            data: value,
+            metadata: parsed.metadata,
+            timestamp: Date.now(),
+          });
+        });
+      }
       
       this.stats.writes += pairs.length;
       

@@ -131,7 +131,7 @@ const corsOptions = {
     if (isAllowed) {
       callback(null, true);
     } else {
-      callback(null, true); // Fallback to allow web clients smoothly without CORS network errors
+      callback(null, false);
     }
   },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
@@ -239,10 +239,10 @@ if (IS_PRODUCTION) {
 // ============================================================================
 
 // Health check endpoint (no rate limit)
-app.get('/health', (req, res) => {
+app.get(['/health', '/api/health'], (req, res) => {
   res.json({
     status: 'ok',
-    message: 'Izon Language API is running',
+    message: 'Lorek Nigerian Languages API is running',
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
     environment: ENV,
@@ -315,7 +315,7 @@ app.get('/metrics', auth, async (req, res) => {
 app.get('/api', (req, res) => {
   res.json({
     success: true,
-    message: "Welcome to Learn Izon API! 🚀",
+    message: "Welcome to Lorek Nigerian Languages API!",
     status: "online",
     version: process.env.npm_package_version || '1.0.0',
     endpoints: {
@@ -361,6 +361,50 @@ app.use('/api/messages', messagesRoutes);
 app.use('/api/practice', practiceRoutes); 
 app.use('/api/languages', languageRoutes);
 app.use('/api/upload', uploadRouter);
+
+// Approved-only learner audio stream (returns 404 for pending, rejected, withdrawn, or unverified clips)
+app.get('/api/audio/approved/:contributionId/stream', async (req, res, next) => {
+  try {
+    const { contributionId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(contributionId)) {
+      return res.status(404).json({ success: false, error: 'Approved audio not found' });
+    }
+
+    const Vocabulary = require('./models/Vocabulary');
+    const word = await Vocabulary.findOne({ 'contributions._id': contributionId })
+      .select('pronunciation.audio contributions')
+      .lean();
+
+    if (!word || !Array.isArray(word.contributions)) {
+      return res.status(404).json({ success: false, error: 'Approved audio not found' });
+    }
+
+    const contribution = word.contributions.find(
+      (c) => String(c._id) === String(contributionId)
+    );
+    const liveUrl = word.pronunciation?.audio?.url;
+    const isVerified = word.pronunciation?.audio?.verified === true;
+    const isApproved =
+      contribution &&
+      contribution.type === 'audio' &&
+      contribution.status === 'approved' &&
+      contribution.permissionToPublish === true &&
+      contribution.isPrivate !== true;
+
+    if (!isApproved || !isVerified || !liveUrl || String(liveUrl).includes('private/pending/')) {
+      return res.status(404).json({ success: false, error: 'Approved audio not found' });
+    }
+
+    const safeUrl = String(liveUrl).trim();
+    if (!/^https?:\/\//i.test(safeUrl) && !(safeUrl.startsWith('/') && !safeUrl.startsWith('//'))) {
+      return res.status(404).json({ success: false, error: 'Approved audio not found' });
+    }
+
+    return res.redirect(302, safeUrl);
+  } catch (err) {
+    next(err);
+  }
+});
 
 app.use('/api/premium', premiumRoutes);
 app.use('/api/rag', auth, ragRoutes);
@@ -496,7 +540,7 @@ const startServer = () => {
   // Start listening
   server.listen(PORT, '0.0.0.0', () => {
     logger.info(`
-    🚀 Izon Language API Server
+    Lorek Nigerian Languages API Server
     ================================
     📡 Environment: ${ENV}
     🔌 Port: ${PORT}

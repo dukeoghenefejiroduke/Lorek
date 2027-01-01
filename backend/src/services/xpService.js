@@ -9,8 +9,8 @@ const addXP = async (userId, amount, source = 'exercise', eventId = null) => {
       if (alreadyProcessed) return; // Already processed
   }
 
-  // 1. Update User.totalPoints (legacy)
-  await User.findByIdAndUpdate(userId, { $inc: { totalPoints: amount } });
+  // 1. Update User.progress.totalPoints (matches User schema)
+  await User.findByIdAndUpdate(userId, { $inc: { 'progress.totalPoints': amount } });
 
   // 2. Update LearningProgress.xpHistory
   let progress = await LearningProgress.findOne({ userId });
@@ -71,6 +71,7 @@ const addExperience = async (userId, amount) => {
 };
 
 const calculatePointsEarned = (score, isFirstCompletion, isNewBestScore) => {
+    if (!isFirstCompletion) return 0;
     return 10;
 };
 

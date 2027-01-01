@@ -29,7 +29,7 @@ export const LanguageDirectorySection: React.FC<LanguageDirectorySectionProps> =
             Languages Not Supported on Google Translate
           </h2>
           <p className="mt-1.5 text-sm leading-relaxed text-[#52635A] dark:text-[#9BB0A3]">
-            Built from original Bayelsa and Rivers community dictionaries and family wisdom — unlimited mistake-friendly practice with zero heart lockouts.
+            Built from original Nigerian community dictionaries and family wisdom — starting with Izon and Ogbia and welcoming languages across Nigeria, with unlimited mistake-friendly practice and zero heart lockouts.
           </p>
         </div>
 

@@ -29,7 +29,7 @@ const languages = [
     code: 'OGBIA',
     name: 'Ogbia',
     nativeName: 'Ọgbiạ',
-    description: 'Ogbia is a dialect of the Izon language spoken in parts of Bayelsa State.',
+    description: 'Ogbia is a Central Delta language (Cross River family) spoken in Bayelsa State, Nigeria.',
     region: 'Bayelsa, Nigeria',
     icon: '🐟',
     color: '#2196F3',
@@ -132,8 +132,8 @@ async function seedLanguages() {
 
     process.exit(0);
   } catch (error) {
-    console.warn('⚠️ MongoDB offline. Language seed prepared:', error.message);
-    process.exit(0);
+    console.error('❌ Language seed failed:', error.message);
+    process.exit(1);
   }
 }
 

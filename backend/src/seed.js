@@ -8,11 +8,56 @@ const Unit = require('./models/Unit');
 const Lesson = require('./models/Lesson');
 const Vocabulary = require('./models/Vocabulary');
 
+const LOCAL_MONGO_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+function assertLocalMongoOnly(uri) {
+  const env = String(process.env.NODE_ENV || '').toLowerCase();
+  if (env === 'production' || env === 'staging') {
+    throw new Error(
+      `Refusing to run destructive seed.js when NODE_ENV="${process.env.NODE_ENV}". This script calls deleteMany({}) and is local-only.`
+    );
+  }
+  if (!uri || typeof uri !== 'string') {
+    throw new Error('Refusing to run seed.js: MONGODB_URI is empty or invalid.');
+  }
+  const trimmed = uri.trim();
+  if (/^mongodb\+srv:\/\//i.test(trimmed)) {
+    throw new Error(
+      'Refusing to run destructive seed.js against a mongodb+srv:// remote cluster. This script calls deleteMany({}) and is local-only.'
+    );
+  }
+  if (!/^mongodb:\/\//i.test(trimmed)) {
+    throw new Error('Refusing to run destructive seed.js: unrecognized MongoDB URI scheme. Local mongodb:// only.');
+  }
+  const withoutScheme = trimmed.replace(/^mongodb:\/\//i, '');
+  const withoutPath = withoutScheme.split('/')[0].split('?')[0];
+  const hostSection = withoutPath.includes('@') ? withoutPath.split('@').pop() : withoutPath;
+  const hosts = hostSection.split(',').map((h) => h.trim()).filter(Boolean);
+  if (hosts.length === 0) {
+    throw new Error('Refusing to run destructive seed.js: could not determine MongoDB host.');
+  }
+  for (const hostPort of hosts) {
+    let hostname = hostPort;
+    if (hostPort.startsWith('[')) {
+      const endBracket = hostPort.indexOf(']');
+      hostname = endBracket !== -1 ? hostPort.slice(0, endBracket + 1) : hostPort;
+    } else if (hostPort.includes(':')) {
+      hostname = hostPort.split(':')[0];
+    }
+    if (!LOCAL_MONGO_HOSTS.has(hostname.toLowerCase())) {
+      throw new Error(
+        `Refusing to run destructive seed.js against non-local host "${hostname}". This script calls deleteMany({}) and is local-only.`
+      );
+    }
+  }
+}
+
 async function seed() {
   try {
     const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/lorek';
+    assertLocalMongoOnly(mongoUri);
     await mongoose.connect(mongoUri);
-    console.log('Connected to MongoDB for Seeding...');
+    console.log('Connected to local MongoDB for Seeding...');
 
     // Clear existing collection records safely for our languages & users
     await User.deleteMany({ email: { $in: ['admin@lorek.com', 'test1@test.com', 'test2@test.com', 'test3@test.com'] } });
@@ -126,14 +171,14 @@ async function seed() {
           category: wordData.category,
           difficulty: 'beginner',
           status: 'approved',
-          verificationStatus: 'verified',
-          completeness: { pronunciation: true, examples: true, grammar: true },
+          verificationStatus: 'pending',
+          completeness: { pronunciation: false, examples: true, grammar: true },
           pronunciation: {
             audio: {
-              url: 'https://media.lorek.app/audio/IZON/sample-verified.m4a',
-              duration: 2.5,
-              verified: true,
-              recordedAt: new Date()
+              url: null,
+              duration: null,
+              verified: false,
+              recordedAt: null
             }
           },
           createdBy: adminUser._id
@@ -211,14 +256,14 @@ async function seed() {
       category: 'greetings',
       difficulty: 'beginner',
       status: 'approved',
-      verificationStatus: 'verified',
-      completeness: { pronunciation: true, examples: true },
+      verificationStatus: 'pending',
+      completeness: { pronunciation: false, examples: true },
       pronunciation: {
         audio: {
-          url: 'https://media.lorek.app/audio/OGBIA/ogbia-sample.m4a',
-          duration: 2.0,
-          verified: true,
-          recordedAt: new Date()
+          url: null,
+          duration: null,
+          verified: false,
+          recordedAt: null
         }
       },
       createdBy: adminUser._id

@@ -600,11 +600,14 @@ const loadPronunciationWords = async () => {
   };
 
   const speakWord = (word) => {
-    Speech.speak(word, {
-      language: 'ig',
-      pitch: 1,
-      rate: 0.8,
-    });
+    if (!word) return;
+    if (String(activeLanguage?.code || '').toUpperCase() === 'EN') {
+      Speech.speak(word, {
+        language: 'en-NG',
+        pitch: 1,
+        rate: 0.8,
+      });
+    }
   };
 
   const resetPractice = () => {

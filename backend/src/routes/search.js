@@ -23,6 +23,10 @@ router.use(searchLimiter);
 // HELPER FUNCTIONS
 // ============================================================================
 
+function escapeRegExp(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 // Calculate relevance score for search results
 function calculateRelevanceScore(item, query, searchType) {
   let score = 0;
@@ -140,15 +144,16 @@ router.get('/', [
 
     // Search vocabulary
     if (type === 'all' || type === 'vocabulary') {
+      const safeQ = escapeRegExp(q);
       const vocabQuery = {
         isPublished: true,
         isActive: true,
         language_id: languageId,
         $or: [
-          { izonWord: { $regex: q, $options: 'i' } },
-          { englishTranslation: { $regex: q, $options: 'i' } },
-          { category: { $regex: q, $options: 'i' } },
-          { tags: { $in: [new RegExp(q, 'i')] } },
+          { izonWord: { $regex: safeQ, $options: 'i' } },
+          { englishTranslation: { $regex: safeQ, $options: 'i' } },
+          { category: { $regex: safeQ, $options: 'i' } },
+          { tags: { $in: [new RegExp(safeQ, 'i')] } },
         ],
       };
       
@@ -169,16 +174,17 @@ router.get('/', [
 
     // Search lessons
     if (type === 'all' || type === 'lessons') {
+      const safeQ = escapeRegExp(q);
       const lessonQuery = {
         status: 'published',
         language_id: languageId,
         $or: [
-          { 'title.english': { $regex: q, $options: 'i' } },
-          { 'title.izon': { $regex: q, $options: 'i' } },
-          { 'description.english': { $regex: q, $options: 'i' } },
-          { 'description.izon': { $regex: q, $options: 'i' } },
-          { category: { $regex: q, $options: 'i' } },
-          { tags: { $in: [new RegExp(q, 'i')] } },
+          { 'title.english': { $regex: safeQ, $options: 'i' } },
+          { 'title.izon': { $regex: safeQ, $options: 'i' } },
+          { 'description.english': { $regex: safeQ, $options: 'i' } },
+          { 'description.izon': { $regex: safeQ, $options: 'i' } },
+          { category: { $regex: safeQ, $options: 'i' } },
+          { tags: { $in: [new RegExp(safeQ, 'i')] } },
         ],
       };
       

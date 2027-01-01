@@ -14,6 +14,7 @@ import { MaterialIcons as Icon } from '@expo/vector-icons';
 import Slider from '@react-native-community/slider';
 import { ThemeContext, lightTheme } from '../context/ThemeContext';
 import { normalizeDialect } from '../utils/localizedText';
+import { resolveMediaUrl } from '../services/api';
 
 export default function AudioPlayer({
   audioUrl,
@@ -50,7 +51,8 @@ export default function AudioPlayer({
   const fadeAnim = useRef(new Animated.Value(1)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
-  const hasValidAudio = Boolean(audioUrl && String(audioUrl).trim() && !loadError);
+  const resolvedAudioUrl = resolveMediaUrl(audioUrl);
+  const hasValidAudio = Boolean(resolvedAudioUrl && !loadError);
   const cleanDialect = normalizeDialect(dialect);
 
   useEffect(() => {
@@ -115,7 +117,7 @@ export default function AudioPlayer({
       }
 
       const { sound, status } = await Audio.Sound.createAsync(
-        { uri: audioUrl },
+        { uri: resolvedAudioUrl },
         { shouldPlay: false, rate: playbackSpeed }
       );
 
@@ -163,6 +165,13 @@ export default function AudioPlayer({
           positionIntervalRef.current = null;
         }
       } else {
+        if (
+          status.isLoaded &&
+          (status.didJustFinish || (status.durationMillis > 0 && status.positionMillis >= status.durationMillis - 50))
+        ) {
+          await soundRef.current.setPositionAsync(0);
+          setPosition(0);
+        }
         await soundRef.current.setRateAsync(playbackSpeed, true);
         await soundRef.current.playAsync();
         setIsPlaying(true);
@@ -178,6 +187,20 @@ export default function AudioPlayer({
       }
     } catch (_error) {
       setFeedbackMsg('Playback failed. Try again or use the pronunciation guide.');
+    }
+  }
+
+  async function handleReplay() {
+    if (!soundRef.current || !hasValidAudio) return;
+    try {
+      haptics.impactLight();
+      await soundRef.current.setPositionAsync(0);
+      setPosition(0);
+      await soundRef.current.setRateAsync(playbackSpeed, true);
+      await soundRef.current.playAsync();
+      setIsPlaying(true);
+    } catch (_error) {
+      setFeedbackMsg('Could not replay audio. Please tap Play again.');
     }
   }
 
@@ -439,6 +462,17 @@ export default function AudioPlayer({
           </TouchableOpacity>
         )}
 
+        {hasValidAudio && (
+          <TouchableOpacity
+            style={[styles.button, styles.replayButton]}
+            onPress={handleReplay}
+            disabled={isLoading}
+          >
+            <Icon name="replay" size={20} color="#fff" />
+            <Text style={styles.buttonText}>Replay</Text>
+          </TouchableOpacity>
+        )}
+
         {showControls && hasValidAudio && (
           <TouchableOpacity
             style={[styles.button, { backgroundColor: theme.secondary }]}
@@ -691,6 +725,9 @@ const styles = StyleSheet.create({
   },
   recordButton: {
     backgroundColor: '#FF9800',
+  },
+  replayButton: {
+    backgroundColor: '#0F766E',
   },
   userAudioButton: {
     backgroundColor: '#9C27B0',

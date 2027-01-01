@@ -42,8 +42,12 @@ export const getLanguageHeaders = async () => {
 
 // Get appropriate API URL based on platform
 const getApiUrl = () => {
+  if (process.env.EXPO_PUBLIC_API_URL) {
+    return process.env.EXPO_PUBLIC_API_URL;
+  }
+
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
-    return process.env.EXPO_PUBLIC_API_URL || `${window.location.origin}/api`;
+    return `${window.location.origin}/api`;
   }
 
   if (ENVIRONMENT !== 'development') return config.API_URL;
@@ -51,12 +55,27 @@ const getApiUrl = () => {
   if (Platform.OS === 'ios') {
     return process.env.EXPO_PUBLIC_API_URL_IOS || config.API_URL_IOS;
   } else if (Platform.OS === 'android') {
-    return process.env.EXPO_PUBLIC_API_URL || config.API_URL;
+    return config.API_URL;
   }
   return config.API_URL_PHYSICAL;
 };
 
 const API_URL = getApiUrl();
+const API_ORIGIN = API_URL.replace(/\/api\/?$/, '');
+
+export const resolveMediaUrl = (rawUrl) => {
+  if (!rawUrl) return null;
+  const trimmed = String(rawUrl).trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('data:') || trimmed.startsWith('blob:') || trimmed.startsWith('file:')) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/')) {
+    return `${API_ORIGIN}${trimmed}`;
+  }
+  return `${API_ORIGIN}/${trimmed}`;
+};
+
 if (__DEV__) console.log('📡 API Service Initialized with URL:', API_URL);
 const API_KEY = process.env.EXPO_PUBLIC_API_KEY;
 
@@ -101,6 +120,29 @@ import { addToSyncQueue, processSyncQueue } from './syncService';
 let isOnline = true;
 let isRefreshing = false;
 let failedQueue = [];
+let onSessionExpiredHandler = null;
+const AUTH_STORAGE_KEYS = ['token', 'refreshToken', 'user', 'sessionExpiry'];
+
+export const registerSessionExpiredHandler = (handler) => {
+  onSessionExpiredHandler = typeof handler === 'function' ? handler : null;
+  return () => {
+    if (onSessionExpiredHandler === handler) {
+      onSessionExpiredHandler = null;
+    }
+  };
+};
+
+const clearStoredSession = async () => {
+  await multiRemove(AUTH_STORAGE_KEYS);
+  delete api.defaults.headers.common['Authorization'];
+  if (typeof onSessionExpiredHandler === 'function') {
+    try {
+      await onSessionExpiredHandler();
+    } catch (_err) {
+      // Ignore listener errors during cleanup
+    }
+  }
+};
 
 NetInfo.fetch().then(state => {
   if (state.isConnected !== null && state.isConnected !== undefined) {
@@ -138,7 +180,7 @@ NetInfo.addEventListener(state => {
 api.interceptors.request.use(
   async (config) => {
     // 1. Auth Headers
-    const publicAuthRoutes = ['/auth/login', '/auth/register', '/auth/forgot-password', '/auth/reset-password', '/auth/verify-email'];
+    const publicAuthRoutes = ['/auth/login', '/auth/register', '/auth/refresh-token', '/auth/forgot-password', '/auth/reset-password', '/auth/verify-email'];
     if (!publicAuthRoutes.some(route => config.url.includes(route))) {
         const token = await get('token');
         if (token) {
@@ -173,7 +215,17 @@ api.interceptors.response.use(
     return response;
   },
   async (error) => {
-    console.error(`❌ API Response Error: ${error.config?.url} ${error.message}`, error.response?.status);
+    const status = error.response?.status;
+    const reqUrl = error.config?.url || '';
+    const isExpectedAuth401 =
+      status === 401 &&
+      (reqUrl.includes('/auth/refresh-token') ||
+        reqUrl.includes('/auth/profile') ||
+        reqUrl.includes('/user/me') ||
+        !error.config?._retry);
+    if (!isExpectedAuth401) {
+      console.error(`❌ API Response Error: ${reqUrl} ${error.message}`, status);
+    }
     const originalConfig = error.config;
     
     // Check if we should retry (network errors, timeouts, or 5xx)
@@ -233,9 +285,8 @@ const handleApiError = async (error) => {
       case 401:
         const isGhostUser = error.response.data?.message === 'User not found';
         if (isGhostUser) {
-          // Now await works here
-          await AsyncStorage.multiRemove(['token', 'refreshToken', 'user']);
-          return Promise.reject({ ...errorResponse, type: 'GHOST_USER' });
+          await clearStoredSession();
+          return Promise.reject({ ...errorResponse, type: 'GHOST_USER', silent: true });
         }
         return handleUnauthorized(error);
 
@@ -287,15 +338,30 @@ const handleApiError = async (error) => {
 
 const handleUnauthorized = async (error) => {
   const originalRequest = error.config;
+  const reqUrl = originalRequest?.url || '';
 
   // 1. If we are already on the login screen or trying to refresh, don't loop
-  if (originalRequest.url.includes('/auth/refresh-token') || originalRequest.url.includes('/auth/login')) {
-    await AsyncStorage.multiRemove(['token', 'refreshToken', 'user']);
-    return Promise.reject(error);
+  if (reqUrl.includes('/auth/refresh-token') || reqUrl.includes('/auth/login')) {
+    if (reqUrl.includes('/auth/refresh-token')) {
+      await clearStoredSession();
+    }
+    return Promise.reject({
+      ...error,
+      status: error.response?.status || 401,
+      type: 'UNAUTHORIZED',
+      message: reqUrl.includes('/auth/refresh-token') ? 'Session expired' : error.message,
+      silent: reqUrl.includes('/auth/refresh-token')
+    });
   }
 
   if (originalRequest._retry) {
-    return Promise.reject(error);
+    return Promise.reject({
+      ...error,
+      status: error.response?.status || 401,
+      type: 'UNAUTHORIZED',
+      message: 'Session expired',
+      silent: true
+    });
   }
 
   if (isRefreshing) {
@@ -313,31 +379,51 @@ const handleUnauthorized = async (error) => {
   try {
     const refreshToken = await get('refreshToken');
     
-    // CHANGE: If no refresh token exists, just reject silently so the app 
-    // can redirect to login without showing a confusing "Token Error" alert.
+    // If no refresh token exists, clear stale session quietly so UI returns to sign-in.
     if (!refreshToken) {
-        isRefreshing = false;
-        return Promise.reject({ ...error, message: "Session expired", silent: true });
+      await clearStoredSession();
+      return Promise.reject({
+        ...error,
+        status: 401,
+        type: 'UNAUTHORIZED',
+        message: 'Session expired',
+        silent: true
+      });
     }
 
     const response = await api.post('/auth/refresh-token', { refreshToken });
-    const { token: newToken, refreshToken: newRefreshToken } = response.data;
+    const payload = response.data?.data || response.data || {};
+    const { token: newToken, refreshToken: newRefreshToken } = payload;
 
-    await multiSet([
-      ['token', newToken],
-      ['refreshToken', newRefreshToken]
-    ]);
+    if (!newToken) {
+      throw new Error('Refresh response missing access token');
+    }
+
+    const items = [['token', newToken]];
+    if (newRefreshToken) items.push(['refreshToken', newRefreshToken]);
+    if (payload.expiresIn) {
+      items.push(['sessionExpiry', (Date.now() + payload.expiresIn * 1000).toString()]);
+    }
+    await multiSet(items);
+    api.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
     
     processQueue(null, newToken);
     originalRequest.headers['Authorization'] = `Bearer ${newToken}`;
     return api(originalRequest);
   } catch (refreshError) {
-    processQueue(refreshError, null);
-    // Only wipe and alert if it was a genuine authentication failure
-    if (refreshError.response?.status !== 429) {
-        await multiRemove(['token', 'refreshToken', 'user']);
+    const expiredError = {
+      ...refreshError,
+      status: refreshError?.response?.status || refreshError?.status || 401,
+      type: 'UNAUTHORIZED',
+      message: 'Session expired',
+      silent: true
+    };
+    processQueue(expiredError, null);
+    // Only wipe session if it was a genuine authentication failure (not rate limiting)
+    if (refreshError?.response?.status !== 429 && refreshError?.status !== 429) {
+      await clearStoredSession();
     }
-    return Promise.reject(refreshError);
+    return Promise.reject(expiredError);
   } finally {
     isRefreshing = false;
   }
@@ -720,7 +806,10 @@ export const adminAPI = {  // Dashboard
   createUnit: (data) => api.post('/admin/content/units', data),
   getContentStats: () => api.get('/admin/content/stats'),
   getPendingContent: () => api.get('/admin/content/pending'),
+  getAllModeration: () => api.get('/admin/moderation/all'),
   getPendingAudio: () => api.get('/admin/pending-audio'),
+  verifyAudio: (data) => api.post('/admin/verify-audio', data),
+  getPendingAudioBlob: (id) => api.get(`/admin/audio/${id}/stream`, { responseType: 'blob' }),
   moderateContent: (id, actionOrPayload) => {
     const payload = typeof actionOrPayload === 'string' ? { action: actionOrPayload } : (actionOrPayload || {});
     return api.post(`/admin/content/moderate/${id}`, payload);
@@ -971,6 +1060,7 @@ export const audioAPI = {
   requestAudio: async (data) => api.post('/audio/request', data, { headers: await getLanguageHeaders() }),
   uploadAudio: async (data) => api.post('/upload/audio', data, { headers: await getLanguageHeaders() }),
   submitContribution: async (data) => api.post('/contributions', data, { headers: await getLanguageHeaders() }),
+  getBiseniTemplate: async () => api.get('/preservation/biseni/template'),
 };
 
 export default api;

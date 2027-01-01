@@ -185,8 +185,8 @@ export default function AboutAppScreen() {
             <FontAwesome5 name="globe" size={40} color="#FFD700" />
             <Text style={styles.culturalTitle}>Rooted in Tradition</Text>
             <Text style={styles.culturalText}>
-              Every word, phrase, and lesson is reviewed by native {activeLanguage?.name || 'Izon'} speakers 
-              and cultural elders from the Niger Delta region.
+              Every word, phrase, and lesson is reviewed by native {activeLanguage?.name || 'Nigerian language'} speakers
+              and cultural elders from communities across Nigeria, starting with the Niger Delta.
             </Text>
           </View>
 
@@ -211,19 +211,14 @@ export default function AboutAppScreen() {
           </View>
 
           {/* Location Badge */}
-          <TouchableOpacity 
-            style={styles.locationCard}
-            onPress={() => openLink('https://maps.app.goo.gl/...')}
-            activeOpacity={0.7}
-          >
+          <View style={styles.locationCard}>
             <MaterialIcons name="location-on" size={24} color="#FF6B6B" />
             <View style={styles.locationText}>
               <Text style={styles.locationTitle}>Built with ❤️ in</Text>
               <Text style={styles.locationSubtitle}>Otuoke, Bayelsa State</Text>
-              <Text style={styles.locationDetail}>Niger Delta, Nigeria</Text>
+              <Text style={styles.locationDetail}>Serving heritage learners across Nigeria</Text>
             </View>
-            <MaterialIcons name="chevron-right" size={24} color="#999" />
-          </TouchableOpacity>
+          </View>
 
           {/* Social Links */}
           <View style={styles.socialContainer}>

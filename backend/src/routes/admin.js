@@ -11,11 +11,13 @@ const { auth } = require('../middleware/auth');
 const { authorize } = require('../middleware/authorize');
 const { intensiveLimiter } = require('../middleware/rateLimit');
 const r2Service = require('../services/r2Service');
+const { AppError } = require('../middleware/errorHandler');
+const { logger } = require('../config/logger');
 
-// All admin routes require authentication and admin role
+// All admin/moderation routes require authentication and at least reviewer/moderator/admin role
 router.use(intensiveLimiter);
 router.use(auth);
-router.use(authorize('admin'));
+router.use(authorize('admin', 'reviewer', 'moderator'));
 
 // ============================================================================
 // DASHBOARD STATISTICS
@@ -77,7 +79,7 @@ router.get('/dashboard', async (req, res, next) => {
 // ============================================================================
 
 // Get all users with pagination
-router.get('/users', async (req, res) => {
+router.get('/users', authorize('admin'), async (req, res, next) => {
   try {
     const { page = 1, limit = 20, search, status, role } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -118,7 +120,7 @@ router.get('/users', async (req, res) => {
 });
 
 // Get single user
-router.get('/users/:id', async (req, res) => {
+router.get('/users/:id', authorize('admin'), async (req, res, next) => {
   try {
     const user = await User.findById(req.params.id)
       .select('-password -security.refreshToken -security.apiKeys.key')
@@ -151,7 +153,7 @@ router.get('/users/:id', async (req, res) => {
 });
 
 // Update user
-router.put('/users/:id', async (req, res) => {
+router.put('/users/:id', authorize('admin'), async (req, res, next) => {
   try {
     const updates = req.body;
     const allowedUpdates = ['username', 'email', 'role', 'status', 'profile', 'preferences'];
@@ -186,7 +188,7 @@ router.put('/users/:id', async (req, res) => {
 });
 
 // Delete user (soft delete)
-router.delete('/users/:id', async (req, res) => {
+router.delete('/users/:id', authorize('admin'), async (req, res, next) => {
   try {
     const user = await User.findById(req.params.id);
 
@@ -263,7 +265,7 @@ router.post('/content/units', async (req, res, next) => {
 });
 
 // Get content statistics
-router.get('/content/stats', async (req, res) => {
+router.get('/content/stats', async (req, res, next) => {
   try {
     const [vocabByCategory, vocabByDifficulty, lessonsByLevel, lessonsByStatus] = await Promise.all([
       Vocabulary.aggregate([{ $group: { _id: '$category', count: { $sum: 1 } } }]),
@@ -394,7 +396,7 @@ router.get('/users/contributors/top', async (req, res) => {
 });
 
 // Get pending content for moderation
-router.get('/content/pending', async (req, res) => {
+router.get('/content/pending', async (req, res, next) => {
   try {
     const [pendingVocab, pendingLessons] = await Promise.all([
       Vocabulary.find({ verificationStatus: 'pending' }).lean(),
@@ -422,7 +424,7 @@ router.get('/knowledge', async (req, res) => {
   } catch (err) { next(err); }
 });
 
-router.post('/version', async (req, res, next) => {
+router.post('/version', authorize('admin'), async (req, res, next) => {
   try {
     const { latestVersion, updateUrl } = req.body;
 
@@ -568,7 +570,7 @@ router.get('/analytics', async (req, res) => {
 // EXPORT DATA
 // ============================================================================
 
-router.get('/export/:type', async (req, res) => {
+router.get('/export/:type', authorize('admin'), async (req, res, next) => {
   try {
     const { type } = req.params;
     const { format = 'json' } = req.query;
@@ -633,6 +635,7 @@ router.get('/pending-audio', async (req, res, next) => {
       'contributions.type': 'audio',
       'contributions.status': 'pending'
     })
+    .populate('language_id', 'code name')
     .populate('contributions.user', 'username email profile.firstName profile.lastName profile.avatar')
     .lean();
 
@@ -643,13 +646,20 @@ router.get('/pending-audio', async (req, res, next) => {
         c => c.type === 'audio' && c.status === 'pending'
       );
       for (const contribution of pendingContributions) {
+        const signedPreviewUrl = contribution.newValue
+          ? r2Service.getSignedAudioUrl(contribution.newValue, 300)
+          : null;
         pendingList.push({
           wordId: word._id,
           izonWord: word.izonWord,
           englishTranslation: word.englishTranslation,
+          languageCode: word.language_id?.code || '',
           category: word.category,
+          dialect: contribution.dialect || null,
+          permissionToPublish: Boolean(contribution.permissionToPublish),
+          isPrivate: contribution.isPrivate !== false,
           contributionId: contribution._id,
-          audioUrl: contribution.newValue,
+          audioStreamUrl: signedPreviewUrl,
           submittedBy: contribution.user,
           submittedAt: contribution.createdAt
         });
@@ -668,17 +678,25 @@ router.get('/pending-audio', async (req, res, next) => {
 
 /**
  * POST /api/admin/verify-audio
- * Approve or reject pending audio contribution
- * Body: { wordId, contributionId, action: 'approve' | 'reject' }
+ * Approve, reject, or withdraw an audio contribution
+ * Body: { wordId, contributionId, action: 'approve' | 'reject' | 'withdraw', dialect? }
  */
 router.post('/verify-audio', async (req, res, next) => {
   try {
-    const { wordId, contributionId, action } = req.body;
+    const mongoose = require('mongoose');
+    const { wordId, contributionId, action, dialect } = req.body;
 
-    if (!wordId || !contributionId || !['approve', 'reject'].includes(action)) {
+    if (!wordId || !contributionId || !['approve', 'reject', 'withdraw'].includes(action)) {
       return res.status(400).json({
         success: false,
-        error: 'wordId, contributionId, and action ("approve" or "reject") are required'
+        error: 'wordId, contributionId, and action ("approve", "reject", or "withdraw") are required'
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(wordId) || !mongoose.Types.ObjectId.isValid(contributionId)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid wordId or contributionId format'
       });
     }
 
@@ -692,18 +710,45 @@ router.post('/verify-audio', async (req, res, next) => {
       return res.status(404).json({ success: false, error: 'Contribution not found' });
     }
 
+    if (contribution.type !== 'audio') {
+      return res.status(400).json({ success: false, error: 'Contribution is not an audio recording' });
+    }
+
     if (action === 'approve') {
-      const audioUrl = contribution.newValue;
+      if (contribution.permissionToPublish !== true) {
+        return res.status(400).json({
+          success: false,
+          error: 'Cannot approve audio without explicit speaker permission to publish'
+        });
+      }
+      const taggedDialect = (typeof dialect === 'string' && dialect.trim()) || contribution.dialect;
+      if (!taggedDialect) {
+        return res.status(400).json({
+          success: false,
+          error: 'Dialect must be provided before approving audio'
+        });
+      }
+
+      const rawKey = contribution.newValue;
+      let publicAudioUrl = rawKey;
+      if (rawKey && r2Service.extractKey(rawKey).startsWith('private/')) {
+        const destKey = r2Service.extractKey(rawKey).replace(/^private\/pending\//, 'public/approved/');
+        publicAudioUrl = await r2Service.promotePendingToApproved(rawKey, destKey);
+      }
+
       if (!word.pronunciation) word.pronunciation = {};
       if (!word.pronunciation.audio) word.pronunciation.audio = {};
 
-      word.pronunciation.audio.url = audioUrl;
+      word.pronunciation.audio.url = publicAudioUrl;
       word.pronunciation.audio.verified = true;
+      word.pronunciation.audio.recordedBy = contribution.user;
       word.pronunciation.audio.recordedAt = contribution.createdAt;
 
       if (!word.completeness) word.completeness = {};
       word.completeness.pronunciation = true;
 
+      contribution.dialect = taggedDialect;
+      contribution.isPrivate = false;
       contribution.status = 'approved';
       contribution.reviewedBy = req.user._id;
       contribution.reviewedAt = new Date();
@@ -712,15 +757,91 @@ router.post('/verify-audio', async (req, res, next) => {
 
       res.json({
         success: true,
-        message: 'Audio contribution approved and verified successfully',
-        data: { wordId: word._id, audioUrl }
+        message: 'Audio contribution approved and published successfully',
+        data: { wordId: word._id, audioUrl: publicAudioUrl, dialect: taggedDialect }
+      });
+    } else if (action === 'withdraw') {
+      const liveUrl = word.pronunciation?.audio?.url || null;
+      const rawKey = contribution.newValue || null;
+      const keysToDelete = new Set();
+
+      if (liveUrl) keysToDelete.add(liveUrl);
+      if (rawKey) {
+        keysToDelete.add(rawKey);
+        const extracted = r2Service.extractKey(rawKey);
+        if (extracted.startsWith('private/pending/')) {
+          keysToDelete.add(extracted.replace(/^private\/pending\//, 'public/approved/'));
+        }
+      }
+
+      // 1. Mark unpublished in MongoDB FIRST so any failed object delete leaves a blocked clip.
+      if (!word.pronunciation) word.pronunciation = {};
+      if (!word.pronunciation.audio) word.pronunciation.audio = {};
+      word.pronunciation.audio.url = null;
+      word.pronunciation.audio.verified = false;
+      word.pronunciation.audio.recordedAt = null;
+
+      if (!word.completeness) word.completeness = {};
+      word.completeness.pronunciation = false;
+
+      contribution.status = 'withdrawn';
+      contribution.isPrivate = true;
+      contribution.reviewedBy = req.user._id;
+      contribution.reviewedAt = new Date();
+
+      await word.save();
+
+      // 2. Unbind the withdrawn URL from any lesson exercises without deleting lesson text or vocabulary.
+      if (liveUrl) {
+        await Lesson.updateMany(
+          { $or: [{ 'exercises.audioUrl': liveUrl }, { 'exercises.question.audio.url': liveUrl }] },
+          {
+            $set: {
+              'exercises.$[ex].audioUrl': null,
+              'exercises.$[ex].question.audio': null
+            }
+          },
+          {
+            arrayFilters: [{ $or: [{ 'ex.audioUrl': liveUrl }, { 'ex.question.audio.url': liveUrl }] }]
+          }
+        );
+      }
+
+      // 3. Best-effort object deletion AFTER DB state is already unpublished/blocked.
+      let objectDeleteFailures = 0;
+      for (const target of keysToDelete) {
+        try {
+          await r2Service.deleteAudio(target);
+        } catch (delErr) {
+          objectDeleteFailures += 1;
+          logger.warn(`Withdraw R2 delete failed after DB unpublish: ${delErr.message}`);
+        }
+      }
+
+      res.json({
+        success: true,
+        message: objectDeleteFailures > 0
+          ? 'Approved audio withdrawn and blocked in database; storage cleanup had failures and should be retried'
+          : 'Approved audio withdrawn, unpublished, and removed from learner playback',
+        data: {
+          wordId: word._id,
+          contributionId: contribution._id,
+          status: 'withdrawn',
+          verified: false,
+          audioUrl: null,
+          objectDeleteFailures
+        }
       });
     } else {
-      // Reject: delete file from R2
-      const audioUrl = contribution.newValue;
-      await r2Service.deleteAudio(audioUrl);
+      // Reject: only delete object if it is NOT currently the live approved audio URL
+      const pendingKey = contribution.newValue;
+      const liveUrl = word.pronunciation?.audio?.verified ? word.pronunciation.audio.url : null;
+      if (pendingKey && pendingKey !== liveUrl) {
+        await r2Service.deleteAudio(pendingKey);
+      }
 
       contribution.status = 'rejected';
+      contribution.isPrivate = true;
       contribution.reviewedBy = req.user._id;
       contribution.reviewedAt = new Date();
 
@@ -728,7 +849,7 @@ router.post('/verify-audio', async (req, res, next) => {
 
       res.json({
         success: true,
-        message: 'Audio contribution rejected and file removed from storage',
+        message: 'Audio contribution rejected and kept unavailable to learners',
         data: { wordId: word._id }
       });
     }

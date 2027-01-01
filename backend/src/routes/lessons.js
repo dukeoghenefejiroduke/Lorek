@@ -29,6 +29,10 @@ const { contentLimiter } = require('../middleware/rateLimit');
 
 router.use(contentLimiter);
 
+function escapeRegExp(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 // ============================================================================
 // VALIDATION RULES
 // ============================================================================
@@ -91,9 +95,16 @@ router.get('/', auth, cacheMiddleware(300), async (req, res, next) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     
-    // 2. Allow 'status' to be passed in, default to 'published' for security
+    // Enforce published status for non-reviewer/non-admin callers
+    const isPrivileged = ['admin', 'reviewer', 'moderator'].includes(req.user?.role);
     const query = {};
-    if (status) {
+    if (status && status !== 'published') {
+      if (!isPrivileged) {
+        return res.status(403).json({
+          success: false,
+          error: 'Reviewer or admin permission required to view unpublished lessons'
+        });
+      }
       query.status = status;
     } else {
       query.status = 'published';
@@ -115,10 +126,11 @@ router.get('/', auth, cacheMiddleware(300), async (req, res, next) => {
     const targetLang = lang || req.headers['accept-language'];
     if (targetLang) {
       const cleanLang = targetLang.includes(',') ? targetLang.split(',')[0].trim() : targetLang;
+      const safeLang = escapeRegExp(cleanLang);
       const languageDoc = await Language.findOne({ 
         $or: [
           { code: cleanLang.toUpperCase() },
-          { name: new RegExp(`^${cleanLang}$`, 'i') }
+          { name: new RegExp(`^${safeLang}$`, 'i') }
         ]
       });
       if (languageDoc) {
@@ -142,19 +154,18 @@ router.get('/', auth, cacheMiddleware(300), async (req, res, next) => {
 
     // Search functionality
     if (search) {
+      const safeSearch = escapeRegExp(String(search).trim());
       query.$or = [
-        { 'title.izon': { $regex: search, $options: 'i' } },
-        { 'title.english': { $regex: search, $options: 'i' } },
-        { 'description.english': { $regex: search, $options: 'i' } },
-        { tags: { $in: [new RegExp(search, 'i')] } },
+        { 'title.izon': { $regex: safeSearch, $options: 'i' } },
+        { 'title.english': { $regex: safeSearch, $options: 'i' } },
+        { 'description.english': { $regex: safeSearch, $options: 'i' } },
+        { tags: { $in: [new RegExp(safeSearch, 'i')] } },
       ];
     }
 
     // Build sort
     const sort = {};
     sort[sortBy] = sortOrder === 'asc' ? 1 : -1;
-
-    console.log('DEBUG: Lesson query:', JSON.stringify(query));
 
     // Execute query
     const [lessons, total] = await Promise.all([
@@ -284,8 +295,76 @@ router.get('/:id', validateLessonId, async (req, res, next) => {
     }
 
     // Check if lesson is published or user is admin
-    if (lesson.status !== 'published' && req.userRole !== 'admin') {
+    if (lesson.status !== 'published' && req.userRole !== 'admin' && req.user?.role !== 'admin') {
       throw new AppError('Lesson not available', 404);
+    }
+
+    // Strip any unverified or private/pending audio URLs and expose approved-only audioUrl to learners
+    const isPendingAudioUrl = (u) => typeof u === 'string' && u.includes('private/pending/');
+    const verifiedVocabAudioByWord = new Map();
+    if (Array.isArray(lesson.content?.vocabulary)) {
+      for (const entry of lesson.content.vocabulary) {
+        const audio = entry?.wordId?.pronunciation?.audio;
+        if (audio && (audio.verified !== true || isPendingAudioUrl(audio.url))) {
+          audio.url = null;
+        } else if (audio?.verified === true && audio?.url && entry?.wordId?.izonWord) {
+          const rawWord = String(entry.wordId.izonWord).trim().toLowerCase();
+          verifiedVocabAudioByWord.set(rawWord, audio.url);
+          if (rawWord.includes('/')) {
+            for (const part of rawWord.split('/')) {
+              const cleaned = part.trim();
+              if (cleaned) verifiedVocabAudioByWord.set(cleaned, audio.url);
+            }
+          }
+        }
+        const altList = entry?.wordId?.pronunciation?.alternativePronunciations;
+        if (Array.isArray(altList)) {
+          for (const alt of altList) {
+            if (alt?.audio?.url && (alt.audio.verified !== true || isPendingAudioUrl(alt.audio.url))) {
+              alt.audio.url = null;
+            }
+          }
+        }
+      }
+    }
+    if (lesson.content?.introduction?.audio?.url && isPendingAudioUrl(lesson.content.introduction.audio.url)) {
+      lesson.content.introduction.audio.url = null;
+    }
+    if (Array.isArray(lesson.content?.examples)) {
+      for (const ex of lesson.content.examples) {
+        if (
+          ex?.audio?.url &&
+          (isPendingAudioUrl(ex.audio.url) || ex.audio.metadata?.get?.('verified') === false)
+        ) {
+          ex.audio.url = null;
+        }
+      }
+    }
+    if (Array.isArray(lesson.exercises)) {
+      for (const ex of lesson.exercises) {
+        if (ex?.audioUrl && isPendingAudioUrl(ex.audioUrl)) {
+          ex.audioUrl = null;
+        }
+        const qAudio = ex?.question?.audio;
+        if (qAudio?.url && isPendingAudioUrl(qAudio.url)) {
+          qAudio.url = null;
+        }
+        if (Array.isArray(ex?.options)) {
+          for (const opt of ex.options) {
+            if (opt?.audio?.url && isPendingAudioUrl(opt.audio.url)) {
+              opt.audio.url = null;
+            }
+          }
+        }
+        if (ex.type === 'listening' && !qAudio?.url) {
+          const targetWord = String(ex?.word || ex?.correctAnswer?.izon || ex?.question?.izon || '').trim().toLowerCase();
+          const matchedUrl = verifiedVocabAudioByWord.get(targetWord) || null;
+          if (matchedUrl) {
+            ex.question = ex.question || {};
+            ex.question.audio = { type: 'audio', url: matchedUrl };
+          }
+        }
+      }
     }
 
     // Get user progress if authenticated
@@ -334,10 +413,24 @@ router.get('/:id', validateLessonId, async (req, res, next) => {
     // FIX: Atomic increment to bypass the crashing pre('save') hook in Lesson.js
     await Lesson.updateOne({ _id: id }, { $inc: { 'analytics.views': 1 } });
 
+    const lessonPayload = lesson.toObject();
+    if (Array.isArray(lessonPayload.exercises)) {
+      lessonPayload.exercises = lessonPayload.exercises.map((ex) => {
+        const approvedUrl = ex?.question?.audio?.url && !String(ex.question.audio.url).includes('private/pending/')
+          ? ex.question.audio.url
+          : null;
+        return {
+          ...ex,
+          audioUrl: approvedUrl,
+          audioAvailable: Boolean(approvedUrl),
+        };
+      });
+    }
+
     res.json({
       success: true,
       data: {
-        ...lesson.toObject(),
+        ...lessonPayload,
         userProgress,
         prerequisites: {
           met: prerequisitesMet,
@@ -397,10 +490,13 @@ router.post('/:id/complete', auth, validateLessonId, validateCompletion, async (
     // Find or create progress
     let progress = await Progress.findOne({ user: userId, lesson: id });
 
-    const isFirstCompletion = !progress || !progress.completed;
+    const passingScore = lesson.assessment?.passingScore || 70;
+    const passed = score >= passingScore;
+    const wasAlreadyCompleted = Boolean(progress && progress.completed);
+    const isFirstCompletion = passed && !wasAlreadyCompleted;
     const isNewBestScore = !progress || score > (progress.highestScore || 0);
 
-     const attemptStartedAt = startedAt ? new Date(startedAt) : new Date();
+    const attemptStartedAt = startedAt ? new Date(startedAt) : new Date();
 
     if (progress) {
       // Update existing progress
@@ -408,8 +504,8 @@ router.post('/:id/complete', auth, validateLessonId, validateCompletion, async (
       progress.highestScore = Math.max(progress.highestScore || 0, score);
       progress.attempts += 1;
       progress.lastAttempt = new Date();
-      progress.completed = score >= (lesson.assessment?.passingScore || 70);
-      progress.timeSpent += (progress.timeSpent || 0) + timeSpent;;
+      progress.completed = wasAlreadyCompleted || passed;
+      progress.timeSpent = (progress.timeSpent || 0) + (Number(timeSpent) || 0);
 
       // Add to attempt history
       progress.attemptHistory.push({
@@ -429,7 +525,7 @@ router.post('/:id/complete', auth, validateLessonId, validateCompletion, async (
         score,
         highestScore: score,
         attempts: 1,
-        completed: score >= (lesson.assessment?.passingScore || 70),
+        completed: passed,
         timeSpent,
         lastAttempt: new Date(),
         attemptHistory: [{
@@ -448,12 +544,15 @@ router.post('/:id/complete', auth, validateLessonId, validateCompletion, async (
     // Update user progress
     const user = await User.findById(userId);
 
-    // Add points
+    // Award points and experience strictly once on first passing completion
     const pointsEarned = calculatePointsEarned(score, isFirstCompletion, isNewBestScore);
-    await addXP(userId, pointsEarned, 'lesson_completion', req.body.clientEventId);
+    const expEarned = isFirstCompletion ? calculateExpEarned(score, timeSpent) : 0;
+    if (pointsEarned > 0) {
+      const idempotencyKey = `lesson_complete:${userId}:${id}`;
+      await addXP(userId, pointsEarned, 'lesson_completion', idempotencyKey);
+    }
 
     // Deduct health for incorrect answers
-    const totalExercises = responses.length;
     const incorrectCount = responses.filter(r => !r.correct).length;
     for (let i = 0; i < incorrectCount; i++) {
         await deductHealth(user);
@@ -470,9 +569,10 @@ router.post('/:id/complete', auth, validateLessonId, validateCompletion, async (
         }
     }
 
-    // Add experience
-    const expEarned = calculateExpEarned(score, timeSpent);
-    await addExperience(userId, expEarned);
+    // Add experience strictly on first passing completion
+    if (expEarned > 0) {
+      await addExperience(userId, expEarned);
+    }
     
     await user.save(); // Save health and progress updates
 
@@ -535,11 +635,6 @@ try {
 } catch (achieveErr) {
   logger.error(`Achievement check failed: ${achieveErr.message}`);
 }
-
-    // Send notifications for achievements
-    for (const achievement of achievements) {
-      await notificationService.sendAchievementUnlocked(userId, achievement);
-    }
 
     // Get next recommended lesson
     const nextLesson = await getNextRecommendedLesson(userId, lesson);
@@ -753,7 +848,7 @@ router.put('/:id', auth, authorize('admin'), validateLessonId, async (req, res, 
       throw new AppError('Lesson not found', 404);
     }
 
-    if (lesson.status !== 'published' && req.userRole !== 'admin') {
+    if (lesson.status !== 'published' && req.user?.role !== 'admin') {
        throw new AppError('Lesson not available', 404);
     }
     

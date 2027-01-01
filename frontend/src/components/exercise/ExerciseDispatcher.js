@@ -108,12 +108,21 @@ export const ListeningRenderer = ({
     const label = toOptionLabel(opt);
     const isCorrect =
       opt?.isCorrect === true || checkTextMatch(label, exercise?.correctAnswer || exercise?.answer);
-    onComplete(isCorrect, label);
+    const scenarioDetail = toText(
+      opt?.tip || exercise?.scenarioFeedback || exercise?.culturalNote || ''
+    );
+    onComplete(isCorrect, label, scenarioDetail);
   };
 
   return (
     <View style={styles.container}>
       <Text style={styles.title}>{toText(exercise?.question || exercise?.prompt || 'Listen and choose:')}</Text>
+      {exercise?.scenarioContext ? (
+        <View style={styles.noAudioNotice}>
+          <Icon name="place" size={16} color="#92400E" />
+          <Text style={styles.noAudioText}>{toText(exercise.scenarioContext)}</Text>
+        </View>
+      ) : null}
       <AudioFallbackControls
         exercise={exercise}
         onGuidePress={onGuidePress}
@@ -125,7 +134,7 @@ export const ListeningRenderer = ({
         <View style={styles.noAudioNotice}>
           <Icon name="info-outline" size={16} color="#92400E" />
           <Text style={styles.noAudioText}>
-            Native audio is missing for this item. Practice with the pronunciation guide — no listening score is faked.
+            Native audio is not approved yet for this greeting. You can still complete the text scenario below — no audio score is faked.
           </Text>
         </View>
       ) : null}

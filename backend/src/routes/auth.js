@@ -262,31 +262,35 @@ router.post('/login', validateLogin, async (req, res, next) => {
       throw new AppError('Invalid email or password', 401);
     }
 
+    // Check if account is locked BEFORE checking password (prevents brute force during lockout)
+    if (user.security?.lockedUntil && user.security.lockedUntil > Date.now()) {
+      throw new AppError('Account is temporarily locked. Please try again later.', 403);
+    }
+
     // Check password
     const isMatch = await user.comparePassword(password);
     if (!isMatch) {
       // Track failed attempt
-      user.security.failedLoginAttempts += 1;
+      if (!user.security) user.security = {};
+      user.security.failedLoginAttempts = (user.security.failedLoginAttempts || 0) + 1;
       if (user.security.failedLoginAttempts >= 5) {
-        user.security.lockUntil = new Date(Date.now() + 30 * 60 * 1000); // Lock for 30 mins
+        user.security.lockedUntil = new Date(Date.now() + 30 * 60 * 1000); // Lock for 30 mins
       }
       await user.save();
       throw new AppError('Invalid email or password', 401);
     }
 
-    // Check if account is locked
-    if (user.security.lockUntil && user.security.lockUntil > Date.now()) {
-      throw new AppError('Account is temporarily locked. Please try again later.', 403);
-    }
-
-    // Check if account is verified
+    // Check account status
     if (user.status === 'pending_verification') {
       throw new AppError('Account not verified. Please check your email.', 403);
+    }
+    if (user.status && user.status !== 'active') {
+      throw new AppError(`Account is ${user.status}. Please contact support.`, 403);
     }
 
     // Reset failed attempts and update last active
     user.security.failedLoginAttempts = 0;
-    user.security.lockUntil = undefined;
+    user.security.lockedUntil = undefined;
     user.lastActive = new Date();
     user.security.lastLogin = new Date();
     await user.save();
@@ -341,11 +345,6 @@ router.post('/forgot-password', [
     // Send email
     const webUrl = process.env.WEB_URL || 'http://localhost:3000';
     const resetUrl = `${webUrl}/reset-password.html#token=${resetToken}`;
-    
-    console.log('--- DEVELOPMENT: Reset URL ---');
-    console.log(resetUrl);
-    console.log('------------------------------');
-    
     try {
       await emailService.sendEmail({
         to: user.email,
@@ -363,7 +362,7 @@ router.post('/forgot-password', [
 
     res.json({
       success: true,
-      message: 'Password reset link sent to email',
+      message: 'If an account exists with that email, a reset link has been sent.',
     });
   } catch (err) {
     next(err);
@@ -401,11 +400,14 @@ router.post('/reset-password', [
       throw new AppError('Invalid or expired reset token', 400);
     }
 
-    // Set new password
+    // Set new password and invalidate prior sessions
     user.password = password;
     user.security.resetPasswordToken = undefined;
     user.security.resetPasswordExpire = undefined;
     user.security.failedLoginAttempts = 0;
+    user.security.lockedUntil = undefined;
+    user.security.refreshToken = undefined;
+    user.security.tokenVersion = (user.security.tokenVersion || 1) + 1;
     await user.save();
 
     res.json({
@@ -431,20 +433,67 @@ router.post('/google', [
       return res.status(400).json({ success: false, errors: errors.array() });
     }
 
-    const { token, profile } = req.body;
-
-    if (!profile || !profile.email) {
-      throw new AppError('Google profile with email is required', 400);
+    const { token } = req.body;
+    if (!token || typeof token !== 'string' || !token.trim()) {
+      throw new AppError('A valid Google ID token or access token is required', 401);
     }
 
-    const googleId = profile.id || profile.sub || profile.googleId;
+    // Verify the token server-side with Google; never trust unverified client-supplied profile fields.
+    const cleanToken = token.trim();
+    let verifiedProfile = null;
+    try {
+      const idRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(cleanToken)}`);
+      if (idRes.ok) {
+        const info = await idRes.json();
+        const allowedClientIds = [
+          process.env.GOOGLE_CLIENT_ID,
+          process.env.GOOGLE_ANDROID_CLIENT_ID,
+          process.env.GOOGLE_IOS_CLIENT_ID,
+        ].filter(Boolean);
+        if (allowedClientIds.length > 0 && info.aud && !allowedClientIds.includes(info.aud)) {
+          throw new AppError('Google token audience mismatch', 401);
+        }
+        if (info.email && (info.email_verified === 'true' || info.email_verified === true) && info.sub) {
+          verifiedProfile = {
+            id: info.sub,
+            email: info.email,
+            name: info.name,
+            given_name: info.given_name,
+            picture: info.picture,
+          };
+        }
+      } else {
+        const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${cleanToken}` },
+        });
+        if (userInfoRes.ok) {
+          const info = await userInfoRes.json();
+          if (info.email && info.email_verified === true && info.sub) {
+            verifiedProfile = {
+              id: info.sub,
+              email: info.email,
+              name: info.name,
+              given_name: info.given_name,
+              picture: info.picture,
+            };
+          }
+        }
+      }
+    } catch (verifyErr) {
+      if (verifyErr instanceof AppError) throw verifyErr;
+      logger.error('Google token verification failed:', verifyErr.message);
+      throw new AppError('Failed to verify Google token', 401);
+    }
+
+    if (!verifiedProfile) {
+      throw new AppError('Invalid or unverified Google token', 401);
+    }
+
+    const profile = verifiedProfile;
+    const googleId = profile.id;
     const email = profile.email.toLowerCase();
-    const displayName = profile.name || profile.displayName || email.split('@')[0];
-    const avatarUrl = profile.picture || profile.avatarUrl;
-
-    if (!googleId) {
-      throw new AppError('Google ID is missing from profile', 400);
-    }
+    const displayName = profile.name || email.split('@')[0];
+    const avatarUrl = profile.picture;
 
     // 1. Check if user exists by googleId
     let user = await User.findOne({ googleId });
@@ -511,7 +560,7 @@ router.post('/google', [
       }
     }
 
-    if (user.security?.lockUntil && user.security.lockUntil > Date.now()) {
+    if (user.security?.lockedUntil && user.security.lockedUntil > Date.now()) {
       throw new AppError('Account is temporarily locked. Please try again later.', 403);
     }
 

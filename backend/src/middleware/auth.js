@@ -44,8 +44,10 @@ if (user.status !== 'active') { // Use 'status' instead of 'isActive'
     req.user = user;
     req.userId = user._id; // Add this line for shorthand consistency
     
-    // Optional: Check token version for security
-    if (user.tokenVersion && decoded.version !== user.tokenVersion) {
+    // Check token version for security (invalidates old JWTs after password change)
+    const currentVersion = user.security?.tokenVersion ?? 1;
+    const tokenVersion = decoded.version ?? 1;
+    if (tokenVersion !== currentVersion) {
       throw new AuthenticationError('Token is outdated');
     }
     
